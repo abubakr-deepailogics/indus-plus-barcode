@@ -7,71 +7,25 @@ type PermissionRow = {
   Operation: string;
 };
 
-function toPermission(row: PermissionRow): UserPermission {
-  return {
-    department: row.Department as PermissionDepartment,
-    pageKey: row.PageKey as PageKey,
-    operation: row.Operation as PageOperation,
-  };
-}
-
-/** The user's own grants only — what the per-user permission editor edits. */
-export async function getPermissionsForUser(userId: number): Promise<UserPermission[]> {
-  const pool = await getPool("pitSystem");
-  const result = await pool
-    .request()
-    .input("userId", sql.Int, userId)
-    .query<PermissionRow>(
-      "SELECT Department, PageKey, Operation FROM dbo.UserPermissions WHERE UserId = @userId",
-    );
-  return result.recordset.map(toPermission);
-}
-
-/** What the user can actually do: own grants + every assigned card (UNION dedupes). */
+/**
+ * What a user can do: the union of every permission card assigned to them.
+ * Cards are the only source of access (individual grants were converted to
+ * cards in migration 064). Admins bypass this entirely.
+ */
 export async function getEffectivePermissionsForUser(userId: number): Promise<UserPermission[]> {
   const pool = await getPool("pitSystem");
   const result = await pool
     .request()
     .input("userId", sql.Int, userId)
     .query<PermissionRow>(`
-      SELECT Department, PageKey, Operation FROM dbo.UserPermissions WHERE UserId = @userId
-      UNION
-      SELECT cp.Department, cp.PageKey, cp.Operation
+      SELECT DISTINCT cp.Department, cp.PageKey, cp.Operation
       FROM dbo.PermissionCardPermissions cp
       INNER JOIN dbo.PermissionCardUsers cu ON cu.CardId = cp.CardId
       WHERE cu.UserId = @userId
     `);
-  return result.recordset.map(toPermission);
-}
-
-export async function replacePermissionsForUser(
-  userId: number,
-  permissions: UserPermission[],
-): Promise<void> {
-  const pool = await getPool("pitSystem");
-  const transaction = pool.transaction();
-  await transaction.begin();
-  try {
-    await transaction
-      .request()
-      .input("userId", sql.Int, userId)
-      .query("DELETE FROM dbo.UserPermissions WHERE UserId = @userId");
-
-    for (const permission of permissions) {
-      await transaction
-        .request()
-        .input("userId", sql.Int, userId)
-        .input("department", sql.NVarChar, permission.department)
-        .input("pageKey", sql.NVarChar, permission.pageKey)
-        .input("operation", sql.NVarChar, permission.operation)
-        .query(
-          "INSERT INTO dbo.UserPermissions (UserId, Department, PageKey, Operation) VALUES (@userId, @department, @pageKey, @operation)",
-        );
-    }
-
-    await transaction.commit();
-  } catch (err) {
-    await transaction.rollback();
-    throw err;
-  }
+  return result.recordset.map((row) => ({
+    department: row.Department as PermissionDepartment,
+    pageKey: row.PageKey as PageKey,
+    operation: row.Operation as PageOperation,
+  }));
 }

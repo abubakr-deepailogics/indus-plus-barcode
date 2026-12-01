@@ -6,7 +6,6 @@ import { useAuth } from "@/features/auth/context/auth-context";
 import { useManageUsersFacade } from "@/features/auth/hooks/useManageUsersFacade";
 import { CreateUserDialog } from "@/features/auth/components/CreateUserDialog";
 import { PasswordDialog } from "@/features/auth/components/PasswordDialog";
-import { UserPermissionsDialog } from "@/features/auth/components/UserPermissionsDialog";
 import { PermissionCardDialog } from "@/features/auth/components/PermissionCardDialog";
 import { PermissionCardsDialog } from "@/features/auth/components/PermissionCardsDialog";
 import { usePermissionCards } from "@/features/auth/hooks/usePermissionCards";
@@ -58,13 +57,10 @@ export default function ManageUsersPage() {
   const [deleteConfirmUser, setDeleteConfirmUser] =
     useState<ManagedUser | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
-  const [permissionsUser, setPermissionsUser] = useState<ManagedUser | null>(
-    null,
-  );
   const permissionCards = usePermissionCards(!!currentUser?.isAdmin);
   // The user whose Permissions button opened the card list. The list hides
-  // (without losing this) while a card or individual permissions are open on
-  // top of it, and comes back when they close.
+  // (without losing this) while a card is open on top of it, and comes back
+  // when the card closes.
   const [cardsUser, setCardsUser] = useState<ManagedUser | null>(null);
   const [cardsListVisible, setCardsListVisible] = useState(false);
   // `card: null` = creating. `fromList` reopens the list when the editor closes.
@@ -498,10 +494,6 @@ export default function ManageUsersPage() {
               : card.userIds.filter((id) => id !== user.id),
           })
         }
-        onOpenIndividual={(user) => {
-          setCardsListVisible(false);
-          setPermissionsUser(user);
-        }}
       />
       {cardEditor && (
         <PermissionCardDialog
@@ -515,15 +507,6 @@ export default function ManageUsersPage() {
           }}
         />
       )}
-      <UserPermissionsDialog
-        user={permissionsUser}
-        cardNames={permissionsUser ? cardNamesByUser.get(permissionsUser.id) : undefined}
-        onOpenChange={(open) => {
-          if (open) return;
-          setPermissionsUser(null);
-          if (cardsUser) setCardsListVisible(true);
-        }}
-      />
       <PasswordDialog
         user={passwordUser}
         isSelf={isPasswordSelf}

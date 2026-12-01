@@ -9,7 +9,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,7 +44,6 @@ export function PermissionCardsDialog({
   onOpenCard,
   onCreate,
   onToggleMember,
-  onOpenIndividual,
   onClose,
 }: {
   /** The user whose Permissions button opened this; null = closed. */
@@ -58,8 +56,6 @@ export function PermissionCardsDialog({
   onOpenCard: (card: PermissionCard) => void;
   onCreate: () => void;
   onToggleMember: (card: PermissionCard, user: ManagedUser, assign: boolean) => Promise<void>;
-  /** Opens the user's own (non-card) permissions. */
-  onOpenIndividual: (user: ManagedUser) => void;
   onClose: () => void;
 }) {
   const [busyCardId, setBusyCardId] = useState<number | null>(null);
@@ -105,17 +101,6 @@ export function PermissionCardsDialog({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {user && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onOpenIndividual(user)}
-                  className="gap-2 text-slate-600"
-                >
-                  <SlidersHorizontal className="size-4" />
-                  Individual permissions
-                </Button>
-              )}
               <Button
                 type="button"
                 onClick={onCreate}
