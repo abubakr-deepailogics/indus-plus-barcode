@@ -7,6 +7,9 @@ import { useManageUsersFacade } from "@/features/auth/hooks/useManageUsersFacade
 import { CreateUserDialog } from "@/features/auth/components/CreateUserDialog";
 import { PasswordDialog } from "@/features/auth/components/PasswordDialog";
 import { UserPermissionsDialog } from "@/features/auth/components/UserPermissionsDialog";
+import { PermissionCardDialog } from "@/features/auth/components/PermissionCardDialog";
+import { PermissionCardsDialog } from "@/features/auth/components/PermissionCardsDialog";
+import { usePermissionCards } from "@/features/auth/hooks/usePermissionCards";
 import { DataTable } from "@/components/ui/data-table/data-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +17,9 @@ import {
   CircleCheck,
   CircleX,
   Clock3,
+  IdCard,
   KeyRound,
+  Plus,
   Mail,
   Shield,
   ShieldCheck,
@@ -30,7 +35,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { ManagedUser } from "@/features/auth/types";
+import type { ManagedUser, PermissionCard } from "@/features/auth/types";
 
 const pillButtonClassName =
   "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:pointer-events-none disabled:opacity-40";
@@ -56,6 +61,26 @@ export default function ManageUsersPage() {
   const [permissionsUser, setPermissionsUser] = useState<ManagedUser | null>(
     null,
   );
+  const permissionCards = usePermissionCards(!!currentUser?.isAdmin);
+  // The user whose Permissions button opened the card list. The list hides
+  // (without losing this) while a card or individual permissions are open on
+  // top of it, and comes back when they close.
+  const [cardsUser, setCardsUser] = useState<ManagedUser | null>(null);
+  const [cardsListVisible, setCardsListVisible] = useState(false);
+  // `card: null` = creating. `fromList` reopens the list when the editor closes.
+  const [cardEditor, setCardEditor] = useState<{
+    card: PermissionCard | null;
+    fromList: boolean;
+  } | null>(null);
+  const cardNamesByUser = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const card of permissionCards.cards) {
+      for (const userId of card.userIds) {
+        map.set(userId, [...(map.get(userId) ?? []), card.name]);
+      }
+    }
+    return map;
+  }, [permissionCards.cards]);
 
   const overview = [
     {
@@ -155,6 +180,33 @@ export default function ManageUsersPage() {
             {row.original.isActive ? "Active" : "Disabled"}
           </span>
         ),
+      },
+      {
+        id: "cards",
+        header: "Cards",
+        size: 170,
+        cell: ({ row }) => {
+          if (row.original.isAdmin) {
+            return <span className="text-[11px] text-slate-400">Full access</span>;
+          }
+          const names = cardNamesByUser.get(row.original.id) ?? [];
+          if (names.length === 0) {
+            return <span className="text-[11px] text-slate-400">-</span>;
+          }
+          return (
+            <span className="flex min-w-0 items-center gap-1" title={names.join(", ")}>
+              <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                <IdCard className="size-3 shrink-0" />
+                <span className="truncate">{names[0]}</span>
+              </span>
+              {names.length > 1 && (
+                <span className="text-[10px] font-semibold text-slate-500">
+                  +{names.length - 1}
+                </span>
+              )}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "lastLoginAt",
@@ -257,7 +309,8 @@ export default function ManageUsersPage() {
                 }
                 onClick={() => {
                   setActionError(null);
-                  setPermissionsUser(u);
+                  setCardsUser(u);
+                  setCardsListVisible(true);
                 }}
               >
                 <SlidersHorizontal className="size-3.5" />
@@ -283,7 +336,7 @@ export default function ManageUsersPage() {
         },
       },
     ],
-    [currentUser?.id, toggleAdmin, toggleActive],
+    [currentUser?.id, toggleAdmin, toggleActive, cardNamesByUser],
   );
 
   async function handleConfirmDelete() {
@@ -339,7 +392,18 @@ export default function ManageUsersPage() {
             </p>
           </div>
         </div>
-        <CreateUserDialog onCreate={createUser} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCardEditor({ card: null, fromList: false })}
+            className="h-10 gap-2 rounded-lg border-indigo-200 bg-indigo-50 px-4 text-indigo-800 hover:bg-indigo-100"
+          >
+            <Plus className="size-4" />
+            Create permission card
+          </Button>
+          <CreateUserDialog onCreate={createUser} />
+        </div>
       </header>
 
       <section
@@ -404,9 +468,61 @@ export default function ManageUsersPage() {
         </div>
         <DataTable columns={columns} data={users} isLoading={loading} />
       </section>
+      <PermissionCardsDialog
+        key={cardsUser?.id}
+        user={cardsListVisible ? cardsUser : null}
+        cards={permissionCards.cards}
+        users={users}
+        loading={permissionCards.loading}
+        error={permissionCards.error}
+        onRetry={permissionCards.reload}
+        onClose={() => {
+          setCardsListVisible(false);
+          setCardsUser(null);
+        }}
+        onCreate={() => {
+          setCardsListVisible(false);
+          setCardEditor({ card: null, fromList: true });
+        }}
+        onOpenCard={(card) => {
+          setCardsListVisible(false);
+          setCardEditor({ card, fromList: true });
+        }}
+        onToggleMember={(card, user, assign) =>
+          permissionCards.saveCard(card.id, {
+            name: card.name,
+            description: card.description,
+            permissions: card.permissions,
+            userIds: assign
+              ? [...card.userIds, user.id]
+              : card.userIds.filter((id) => id !== user.id),
+          })
+        }
+        onOpenIndividual={(user) => {
+          setCardsListVisible(false);
+          setPermissionsUser(user);
+        }}
+      />
+      {cardEditor && (
+        <PermissionCardDialog
+          card={cardEditor.card}
+          users={users}
+          onSave={permissionCards.saveCard}
+          onDelete={permissionCards.deleteCard}
+          onClose={() => {
+            if (cardEditor.fromList) setCardsListVisible(true);
+            setCardEditor(null);
+          }}
+        />
+      )}
       <UserPermissionsDialog
         user={permissionsUser}
-        onOpenChange={(open) => !open && setPermissionsUser(null)}
+        cardNames={permissionsUser ? cardNamesByUser.get(permissionsUser.id) : undefined}
+        onOpenChange={(open) => {
+          if (open) return;
+          setPermissionsUser(null);
+          if (cardsUser) setCardsListVisible(true);
+        }}
       />
       <PasswordDialog
         user={passwordUser}

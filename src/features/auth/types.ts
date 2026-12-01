@@ -62,3 +62,20 @@ export type UserPermission = {
   pageKey: PageKey;
   operation: PageOperation;
 };
+
+/** A named, reusable set of permissions assigned to many users (a role). */
+export type PermissionCard = {
+  id: number;
+  name: string;
+  description: string;
+  permissions: UserPermission[];
+  userIds: number[];
+  updatedAt: string;
+};
+
+export type PermissionCardInput = {
+  name: string;
+  description: string;
+  permissions: UserPermission[];
+  userIds: number[];
+};

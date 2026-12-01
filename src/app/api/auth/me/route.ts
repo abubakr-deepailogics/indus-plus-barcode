@@ -1,5 +1,5 @@
 import { getSession } from "@/lib/require-session";
-import { getPermissionsForUser } from "@/features/auth/services/user-permissions.service";
+import { getEffectivePermissionsForUser } from "@/features/auth/services/user-permissions.service";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export async function GET() {
   }
   // Admins have implicit full access and never get explicit rows, so their
   // permissions are always null rather than an (empty) fetched list.
-  const permissions = session.isAdmin ? null : await getPermissionsForUser(session.userId);
+  const permissions = session.isAdmin ? null : await getEffectivePermissionsForUser(session.userId);
   return Response.json({
     user: {
       id: session.userId,

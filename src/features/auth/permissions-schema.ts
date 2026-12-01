@@ -1,4 +1,4 @@
-import type { PageKey, PageOperation, PermissionDepartment } from "@/features/auth/types";
+import type { PageKey, PageOperation, PermissionDepartment, UserPermission } from "@/features/auth/types";
 import type { DepartmentKey } from "@/lib/department-context";
 
 type OperationDef = { key: PageOperation; label: string };
@@ -147,3 +147,75 @@ export const ALLOWED_OPERATIONS_BY_PAGE_KEY: Partial<Record<PageKey, PageOperati
     ...(def.subcategories ?? []).map((sub) => [sub.key, sub.operations.map((op) => op.key)] as const),
   ]),
 );
+
+const PERMISSION_DEPARTMENT_IDS = new Set<string>(PERMISSION_DEPARTMENTS.map((d) => d.id));
+
+// Server-side guard for any permission row coming from a request body (user
+// permissions and permission cards share it).
+export function isValidPermission(value: unknown): value is UserPermission {
+  if (!value || typeof value !== "object") return false;
+  const p = value as Record<string, unknown>;
+  return (
+    typeof p.department === "string" &&
+    PERMISSION_DEPARTMENT_IDS.has(p.department) &&
+    typeof p.pageKey === "string" &&
+    typeof p.operation === "string" &&
+    !!ALLOWED_OPERATIONS_BY_PAGE_KEY[p.pageKey as PageKey]?.includes(p.operation as PageOperation)
+  );
+}
+
+
+// ---- Permission keys -------------------------------------------------------
+// Editors hold grants as "department:pageKey:operation" strings in a Set so
+// toggling and comparing is O(1); these convert to/from the API row shape.
+
+export function permissionKey(
+  department: PermissionDepartment,
+  pageKey: PageKey,
+  operation: PageOperation,
+): string {
+  return `${department}:${pageKey}:${operation}`;
+}
+
+/** Every grantable key for a page, including its nested areas. */
+export function allKeysForPage(department: PermissionDepartment, pageKey: PageKey): string[] {
+  const page = PAGE_PERMISSION_SCHEMA[pageKey];
+  if (!page) return [];
+  return [
+    ...page.operations.map((op) => permissionKey(department, pageKey, op.key)),
+    ...(page.subcategories ?? []).flatMap((sub) =>
+      sub.operations.map((op) => permissionKey(department, sub.key, op.key)),
+    ),
+  ];
+}
+
+export function allKeysForDepartment(department: PermissionDepartment): string[] {
+  return PAGE_KEYS_BY_DEPARTMENT[department].flatMap((pageKey) => allKeysForPage(department, pageKey));
+}
+
+/** Everything grantable anywhere — what an administrator effectively has. */
+export const ALL_PERMISSION_KEYS = new Set(
+  PERMISSION_DEPARTMENTS.flatMap(({ id }) => allKeysForDepartment(id)),
+);
+
+export function toPermissionKeys(permissions: UserPermission[]): Set<string> {
+  return new Set(permissions.map((p) => permissionKey(p.department, p.pageKey, p.operation)));
+}
+
+export function fromPermissionKeys(keys: Iterable<string>): UserPermission[] {
+  return [...keys].map((key) => {
+    const [department, pageKey, operation] = key.split(":") as [
+      PermissionDepartment,
+      PageKey,
+      PageOperation,
+    ];
+    return { department, pageKey, operation };
+  });
+}
+
+/** Counts only keys still grantable, so stale rows never inflate totals. */
+export function countGrantable(keys: Iterable<string>): number {
+  let count = 0;
+  for (const key of keys) if (ALL_PERMISSION_KEYS.has(key)) count++;
+  return count;
+}

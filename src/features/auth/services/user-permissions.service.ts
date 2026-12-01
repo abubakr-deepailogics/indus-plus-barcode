@@ -7,6 +7,15 @@ type PermissionRow = {
   Operation: string;
 };
 
+function toPermission(row: PermissionRow): UserPermission {
+  return {
+    department: row.Department as PermissionDepartment,
+    pageKey: row.PageKey as PageKey,
+    operation: row.Operation as PageOperation,
+  };
+}
+
+/** The user's own grants only — what the per-user permission editor edits. */
 export async function getPermissionsForUser(userId: number): Promise<UserPermission[]> {
   const pool = await getPool("pitSystem");
   const result = await pool
@@ -15,11 +24,24 @@ export async function getPermissionsForUser(userId: number): Promise<UserPermiss
     .query<PermissionRow>(
       "SELECT Department, PageKey, Operation FROM dbo.UserPermissions WHERE UserId = @userId",
     );
-  return result.recordset.map((row) => ({
-    department: row.Department as PermissionDepartment,
-    pageKey: row.PageKey as PageKey,
-    operation: row.Operation as PageOperation,
-  }));
+  return result.recordset.map(toPermission);
+}
+
+/** What the user can actually do: own grants + every assigned card (UNION dedupes). */
+export async function getEffectivePermissionsForUser(userId: number): Promise<UserPermission[]> {
+  const pool = await getPool("pitSystem");
+  const result = await pool
+    .request()
+    .input("userId", sql.Int, userId)
+    .query<PermissionRow>(`
+      SELECT Department, PageKey, Operation FROM dbo.UserPermissions WHERE UserId = @userId
+      UNION
+      SELECT cp.Department, cp.PageKey, cp.Operation
+      FROM dbo.PermissionCardPermissions cp
+      INNER JOIN dbo.PermissionCardUsers cu ON cu.CardId = cp.CardId
+      WHERE cu.UserId = @userId
+    `);
+  return result.recordset.map(toPermission);
 }
 
 export async function replacePermissionsForUser(
