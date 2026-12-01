@@ -27,6 +27,11 @@ import {
 import { PermissionEditor } from "@/features/auth/components/PermissionEditor";
 import { initialsFor } from "@/features/auth/user-display";
 import {
+  DANGER_BUTTON,
+  LIGHT_OUTLINE_BUTTON,
+  PRIMARY_BUTTON,
+} from "@/features/auth/components/dialog-styles";
+import {
   ALL_PERMISSION_KEYS,
   countGrantable,
   fromPermissionKeys,
@@ -365,6 +370,7 @@ export function PermissionCardDialog({
               variant="outline"
               disabled={!!busy}
               onClick={close}
+              className={LIGHT_OUTLINE_BUTTON}
             >
               Cancel
             </Button>
@@ -372,7 +378,7 @@ export function PermissionCardDialog({
               type="button"
               disabled={!canSave}
               onClick={save}
-              className="min-w-[124px]"
+              className={`min-w-[124px] ${PRIMARY_BUTTON}`}
             >
               {busy === "saving" ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -488,10 +494,19 @@ function DuplicateCardWarning({
         </ul>
 
         <div className="mt-6 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/80 px-6 py-3.5">
-          <Button type="button" variant="outline" onClick={onBack}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onBack}
+            className={LIGHT_OUTLINE_BUTTON}
+          >
             Go back
           </Button>
-          <Button type="button" onClick={onConfirm} className="min-w-[124px]">
+          <Button
+            type="button"
+            onClick={onConfirm}
+            className={`min-w-[124px] ${PRIMARY_BUTTON}`}
+          >
             {isNew ? "Create anyway" : "Save anyway"}
           </Button>
         </div>
@@ -611,15 +626,15 @@ function DeleteCardConfirm({
             variant="outline"
             disabled={deleting}
             onClick={onCancel}
+            className={LIGHT_OUTLINE_BUTTON}
           >
             Cancel
           </Button>
           <Button
             type="button"
-            variant="destructive"
             disabled={deleting}
             onClick={onConfirm}
-            className="min-w-[116px]"
+            className={`min-w-[116px] ${DANGER_BUTTON}`}
           >
             {deleting ? (
               <Loader2 className="size-4 animate-spin" />

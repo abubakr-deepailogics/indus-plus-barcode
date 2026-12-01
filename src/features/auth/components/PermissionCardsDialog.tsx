@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { initialsFor } from "@/features/auth/user-display";
+import { LIGHT_OUTLINE_BUTTON } from "@/features/auth/components/dialog-styles";
 import {
   PERMISSION_DEPARTMENTS,
   countGrantable,
@@ -55,7 +56,11 @@ export function PermissionCardsDialog({
   onRetry: () => void;
   onOpenCard: (card: PermissionCard) => void;
   onCreate: () => void;
-  onToggleMember: (card: PermissionCard, user: ManagedUser, assign: boolean) => Promise<void>;
+  onToggleMember: (
+    card: PermissionCard,
+    user: ManagedUser,
+    assign: boolean,
+  ) => Promise<void>;
   onClose: () => void;
 }) {
   const [busyCardId, setBusyCardId] = useState<number | null>(null);
@@ -69,7 +74,9 @@ export function PermissionCardsDialog({
     try {
       await onToggleMember(card, user, assign);
     } catch (err) {
-      setToggleError(err instanceof Error ? err.message : "Could not update the card.");
+      setToggleError(
+        err instanceof Error ? err.message : "Could not update the card.",
+      );
     } finally {
       setBusyCardId(null);
     }
@@ -96,7 +103,11 @@ export function PermissionCardsDialog({
                   Permission cards
                 </DialogTitle>
                 <DialogDescription className="mt-0.5 truncate text-xs text-slate-500">
-                  Assign cards to <strong className="font-semibold text-slate-700">{user?.displayName || user?.email}</strong>, or open a card to edit it.
+                  Assign cards to{" "}
+                  <strong className="font-semibold text-slate-700">
+                    {user?.displayName || user?.email}
+                  </strong>
+                  , or open a card to edit it.
                 </DialogDescription>
               </div>
             </div>
@@ -133,9 +144,16 @@ export function PermissionCardsDialog({
               <div className="flex size-11 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
                 <AlertCircle className="size-5" />
               </div>
-              <h3 className="mt-3 text-sm font-semibold text-slate-900">Cards could not be loaded</h3>
+              <h3 className="mt-3 text-sm font-semibold text-slate-900">
+                Cards could not be loaded
+              </h3>
               <p className="mt-1 max-w-sm text-xs text-slate-500">{error}</p>
-              <Button type="button" variant="outline" className="mt-4" onClick={onRetry}>
+              <Button
+                type="button"
+                variant="outline"
+                className={`mt-4 ${LIGHT_OUTLINE_BUTTON}`}
+                onClick={onRetry}
+              >
                 <RefreshCw data-icon="inline-start" />
                 Try again
               </Button>
@@ -145,12 +163,19 @@ export function PermissionCardsDialog({
               <div className="flex size-12 items-center justify-center rounded-xl border border-dashed border-indigo-200 bg-white text-indigo-600">
                 <IdCard className="size-5" />
               </div>
-              <h3 className="mt-3 text-sm font-semibold text-slate-900">No permission cards yet</h3>
+              <h3 className="mt-3 text-sm font-semibold text-slate-900">
+                No permission cards yet
+              </h3>
               <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-                Create a card like &ldquo;Cut Planner&rdquo; once, then assign it to everyone who
-                does that job.
+                Create a card like &ldquo;Cut Planner&rdquo; once, then assign
+                it to everyone who does that job.
               </p>
-              <Button type="button" variant="outline" className="mt-4" onClick={onCreate}>
+              <Button
+                type="button"
+                variant="outline"
+                className={`mt-4 ${LIGHT_OUTLINE_BUTTON}`}
+                onClick={onCreate}
+              >
                 <Plus data-icon="inline-start" />
                 Create your first card
               </Button>
@@ -161,7 +186,9 @@ export function PermissionCardsDialog({
                 <CardTile
                   key={card.id}
                   card={card}
-                  members={card.userIds.flatMap((id) => usersById.get(id) ?? [])}
+                  members={card.userIds.flatMap(
+                    (id) => usersById.get(id) ?? [],
+                  )}
                   assigned={!!user && card.userIds.includes(user.id)}
                   busy={busyCardId === card.id}
                   toggleDisabled={busyCardId !== null}
@@ -216,7 +243,9 @@ function CardTile({
     // assign toggle sits above it, so no button is nested in another.
     <div
       className={`group relative flex min-h-[184px] flex-col rounded-xl border bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
-        assigned ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200 hover:border-indigo-200"
+        assigned
+          ? "border-indigo-300 ring-1 ring-indigo-100"
+          : "border-slate-200 hover:border-indigo-200"
       }`}
     >
       <button
@@ -230,7 +259,9 @@ function CardTile({
           <IdCard className="size-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-slate-900">{card.name}</span>
+          <span className="block truncate text-sm font-semibold text-slate-900">
+            {card.name}
+          </span>
           <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-slate-500">
             {card.description || "No description"}
           </span>

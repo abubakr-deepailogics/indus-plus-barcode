@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import type { CreateUserInput } from "@/features/auth/types";
 import { generateStrongPassword } from "@/lib/password-policy";
+import { LIGHT_OUTLINE_BUTTON } from "@/features/auth/components/dialog-styles";
 
 export function CreateUserDialog({
   onCreate,
@@ -163,7 +164,7 @@ export function CreateUserDialog({
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 shrink-0 gap-2 rounded-lg border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-800"
+                className="h-10 shrink-0 gap-2 rounded-lg border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-800 dark:bg-white"
                 onClick={() => setPassword(generateStrongPassword())}
               >
                 <WandSparkles className="size-3.5" />
@@ -213,7 +214,7 @@ export function CreateUserDialog({
               variant="outline"
               disabled={submitting}
               onClick={() => setOpen(false)}
-              className="h-9 rounded-lg border-slate-200 bg-white px-4 text-xs font-semibold"
+              className={`h-9 rounded-lg px-4 text-xs font-semibold ${LIGHT_OUTLINE_BUTTON}`}
             >
               Cancel
             </Button>
