@@ -30,6 +30,12 @@ export type UpdateUserInput = {
   isActive?: boolean;
 };
 
+export type PasswordFormValues = {
+  /** Empty when the form doesn't ask for it (admin setting someone else's). */
+  currentPassword: string;
+  newPassword: string;
+};
+
 export type PageOperation = "create" | "read" | "update" | "delete";
 
 // User access is granted independently for each production department. Keep

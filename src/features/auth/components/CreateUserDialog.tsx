@@ -24,32 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import type { CreateUserInput } from "@/features/auth/types";
-
-// Browser-safe password generator (Node's `crypto` module used by
-// @/lib/password's version isn't available client-side).
-function generateStrongPassword(): string {
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnpqrstuvwxyz";
-  const digits = "23456789";
-  const symbols = "!@#$%^&*";
-  const all = upper + lower + digits + symbols;
-
-  const randomIndex = (max: number) => {
-    const arr = new Uint32Array(1);
-    crypto.getRandomValues(arr);
-    return arr[0] % max;
-  };
-  const pick = (chars: string) => chars[randomIndex(chars.length)];
-  const required = [pick(upper), pick(lower), pick(digits), pick(symbols)];
-  const rest = Array.from({ length: 8 }, () => pick(all));
-
-  const combined = [...required, ...rest];
-  for (let i = combined.length - 1; i > 0; i--) {
-    const j = randomIndex(i + 1);
-    [combined[i], combined[j]] = [combined[j], combined[i]];
-  }
-  return combined.join("");
-}
+import { generateStrongPassword } from "@/lib/password-policy";
 
 export function CreateUserDialog({
   onCreate,

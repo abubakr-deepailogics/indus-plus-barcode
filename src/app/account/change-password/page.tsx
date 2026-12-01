@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { PasswordInput } from "@/features/auth/components/PasswordInput";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { PasswordForm } from "@/features/auth/components/PasswordForm";
+import {
+  changeOwnPasswordRequest,
+  keepPasswordRequest,
+} from "@/features/auth/services/users-client.service";
 import {
   Card,
   CardContent,
@@ -16,42 +19,26 @@ import {
 
 export default function ChangePasswordPage() {
   const router = useRouter();
-  const { refresh } = useAuth();
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { user, refresh } = useAuth();
+  // Set when an admin assigned this password: the user may keep it as-is.
+  const isAdminSetPassword = !!user?.mustResetPassword;
+  const [keeping, setKeeping] = useState(false);
+  const [keepError, setKeepError] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
+  async function finish() {
+    await refresh();
+    router.replace("/");
+  }
 
-    if (newPassword !== confirmPassword) {
-      setError("New passwords do not match.");
-      return;
-    }
-
-    setSubmitting(true);
+  async function handleKeep() {
+    setKeepError(null);
+    setKeeping(true);
     try {
-      const res = await fetch("/api/auth/change-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Failed to change password.");
-        return;
-      }
-      setSuccess(true);
-      await refresh();
-      setTimeout(() => router.replace("/"), 1200);
-    } catch {
-      setError("Something went wrong. Please try again.");
-    } finally {
-      setSubmitting(false);
+      await keepPasswordRequest();
+      await finish();
+    } catch (err) {
+      setKeepError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setKeeping(false);
     }
   }
 
@@ -59,50 +46,34 @@ export default function ChangePasswordPage() {
     <div className="flex flex-1 items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Change password</CardTitle>
-          <CardDescription>Update your account password.</CardDescription>
+          <CardTitle>{isAdminSetPassword ? "Keep or change password" : "Change password"}</CardTitle>
+          <CardDescription>
+            {isAdminSetPassword
+              ? "Your password was set by an administrator. Keep it, or choose a new one."
+              : "Update your account password."}
+          </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="currentPassword">Current password</Label>
-              <PasswordInput
-                id="currentPassword"
-                autoComplete="current-password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="newPassword">New password</Label>
-              <PasswordInput
-                id="newPassword"
-                autoComplete="new-password"
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                At least 8 characters, with upper and lower case letters and a number.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="confirmPassword">Confirm new password</Label>
-              <PasswordInput
-                id="confirmPassword"
-                autoComplete="new-password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            {success && <p className="text-sm text-emerald-600">Password updated.</p>}
-            <Button type="submit" disabled={submitting} className="w-full">
-              {submitting ? "Updating..." : "Update password"}
-            </Button>
-          </form>
+        <CardContent className="flex flex-col gap-3">
+          <PasswordForm
+            requireCurrent
+            submitLabel="Change password"
+            onSubmit={async (values) => {
+              await changeOwnPasswordRequest(values);
+              await finish();
+            }}
+            secondaryAction={
+              isAdminSetPassword && (
+                <Button type="button" variant="outline" disabled={keeping} onClick={handleKeep}>
+                  {keeping ? "Saving..." : "Keep current password"}
+                </Button>
+              )
+            }
+          />
+          {keepError && (
+            <p role="alert" className="text-sm text-destructive">
+              {keepError}
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>

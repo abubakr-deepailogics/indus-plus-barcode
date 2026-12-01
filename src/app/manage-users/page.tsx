@@ -5,7 +5,7 @@ import { ColumnDef } from "@tanstack/react-table";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useManageUsersFacade } from "@/features/auth/hooks/useManageUsersFacade";
 import { CreateUserDialog } from "@/features/auth/components/CreateUserDialog";
-import { ResetPasswordResultDialog } from "@/features/auth/components/ResetPasswordResultDialog";
+import { PasswordDialog } from "@/features/auth/components/PasswordDialog";
 import { UserPermissionsDialog } from "@/features/auth/components/UserPermissionsDialog";
 import { DataTable } from "@/components/ui/data-table/data-table";
 import { Button } from "@/components/ui/button";
@@ -44,17 +44,12 @@ export default function ManageUsersPage() {
     createUser,
     toggleAdmin,
     toggleActive,
-    resetPassword,
+    setPassword,
     deleteUser,
   } = useManageUsersFacade();
-  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
-    null,
-  );
   const [actionError, setActionError] = useState<string | null>(null);
-  const [resetConfirmUser, setResetConfirmUser] = useState<ManagedUser | null>(
-    null,
-  );
-  const [resettingPassword, setResettingPassword] = useState(false);
+  const [passwordUser, setPasswordUser] = useState<ManagedUser | null>(null);
+  const isPasswordSelf = passwordUser?.id === currentUser?.id;
   const [deleteConfirmUser, setDeleteConfirmUser] =
     useState<ManagedUser | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
@@ -245,11 +240,11 @@ export default function ManageUsersPage() {
                 className={`${pillButtonClassName} border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100`}
                 onClick={() => {
                   setActionError(null);
-                  setResetConfirmUser(u);
+                  setPasswordUser(u);
                 }}
               >
                 <KeyRound className="size-3.5" />
-                Reset password
+                {isSelf ? "Change password" : "Reset password"}
               </button>
               <button
                 type="button"
@@ -290,21 +285,6 @@ export default function ManageUsersPage() {
     ],
     [currentUser?.id, toggleAdmin, toggleActive],
   );
-
-  async function handleConfirmReset() {
-    if (!resetConfirmUser) return;
-    setActionError(null);
-    setResettingPassword(true);
-    try {
-      const { temporaryPassword } = await resetPassword(resetConfirmUser);
-      setTemporaryPassword(temporaryPassword);
-      setResetConfirmUser(null);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Action failed.");
-    } finally {
-      setResettingPassword(false);
-    }
-  }
 
   async function handleConfirmDelete() {
     if (!deleteConfirmUser) return;
@@ -428,44 +408,14 @@ export default function ManageUsersPage() {
         user={permissionsUser}
         onOpenChange={(open) => !open && setPermissionsUser(null)}
       />
-      <ResetPasswordResultDialog
-        temporaryPassword={temporaryPassword}
-        onClose={() => setTemporaryPassword(null)}
+      <PasswordDialog
+        user={passwordUser}
+        isSelf={isPasswordSelf}
+        onClose={() => setPasswordUser(null)}
+        onSubmit={async (values) => {
+          if (passwordUser) await setPassword(passwordUser, isPasswordSelf, values);
+        }}
       />
-      <Dialog
-        open={!!resetConfirmUser}
-        onOpenChange={(open) =>
-          !open && !resettingPassword && setResetConfirmUser(null)
-        }
-      >
-        <DialogContent data-client-brand>
-          <DialogHeader>
-            <DialogTitle>Reset password?</DialogTitle>
-            <DialogDescription>
-              This immediately invalidates {resetConfirmUser?.email}&apos;s
-              current password and replaces it with a new temporary one. They
-              will be required to change it on their next sign-in.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={resettingPassword}
-              onClick={() => setResetConfirmUser(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={resettingPassword}
-              onClick={handleConfirmReset}
-            >
-              {resettingPassword ? "Resetting..." : "Reset password"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={!!deleteConfirmUser}
         onOpenChange={(open) =>

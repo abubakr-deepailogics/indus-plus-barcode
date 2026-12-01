@@ -1,4 +1,10 @@
-import type { CreateUserInput, ManagedUser, UpdateUserInput, UserPermission } from "@/features/auth/types";
+import type {
+  CreateUserInput,
+  ManagedUser,
+  PasswordFormValues,
+  UpdateUserInput,
+  UserPermission,
+} from "@/features/auth/types";
 
 async function parseJsonOrThrow(res: Response) {
   const data = await res.json().catch(() => ({}));
@@ -31,9 +37,30 @@ export async function updateUserRequest(userId: number, input: UpdateUserInput):
   return parseJsonOrThrow(res);
 }
 
-export async function resetUserPasswordRequest(userId: number): Promise<{ temporaryPassword: string }> {
-  const res = await fetch(`/api/users/${userId}/reset-password`, { method: "POST" });
-  return parseJsonOrThrow(res);
+/** Admin sets another user's password; they must keep or change it on next sign-in. */
+export async function setUserPasswordRequest(userId: number, password: string): Promise<void> {
+  const res = await fetch(`/api/users/${userId}/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  await parseJsonOrThrow(res);
+}
+
+/** Signed-in user changes their own password (requires the current one). */
+export async function changeOwnPasswordRequest(input: PasswordFormValues): Promise<void> {
+  const res = await fetch("/api/auth/change-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  await parseJsonOrThrow(res);
+}
+
+/** Signed-in user keeps the admin-set password and clears the reset prompt. */
+export async function keepPasswordRequest(): Promise<void> {
+  const res = await fetch("/api/auth/keep-password", { method: "POST" });
+  await parseJsonOrThrow(res);
 }
 
 export async function deleteUserRequest(userId: number): Promise<void> {

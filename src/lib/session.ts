@@ -75,3 +75,21 @@ export async function setSessionCookie(
     maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
   });
 }
+
+// The session token carries `mustResetPassword`, so once the user resolves a
+// forced reset (changed or kept the password) the cookie must be re-signed or
+// the guard keeps redirecting them to the change-password screen.
+export async function setPasswordResetResolvedCookie(
+  cookieStore: Awaited<ReturnType<typeof cookies>>,
+  session: SessionPayload,
+  requestUrl: string,
+): Promise<void> {
+  const token = createSessionToken({
+    userId: session.userId,
+    email: session.email,
+    displayName: session.displayName,
+    isAdmin: session.isAdmin,
+    mustResetPassword: false,
+  });
+  await setSessionCookie(cookieStore, token, requestUrl);
+}

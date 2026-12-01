@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CreateUserInput, ManagedUser } from "@/features/auth/types";
+import type { CreateUserInput, ManagedUser, PasswordFormValues } from "@/features/auth/types";
 import {
+  changeOwnPasswordRequest,
   createUserRequest,
   deleteUserRequest,
   fetchUsers,
-  resetUserPasswordRequest,
+  setUserPasswordRequest,
   updateUserRequest,
 } from "@/features/auth/services/users-client.service";
 
@@ -50,9 +51,20 @@ export function useManageUsersFacade() {
     setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
   }, []);
 
-  const resetPassword = useCallback(async (user: ManagedUser) => {
-    return resetUserPasswordRequest(user.id);
-  }, []);
+  // Own account: a normal change (current password required, no forced
+  // reset). Anyone else: admin sets it and flags it for keep/change on next
+  // sign-in, mirrored locally so the row reflects it without a reload.
+  const setPassword = useCallback(
+    async (user: ManagedUser, isSelf: boolean, values: PasswordFormValues) => {
+      if (isSelf) {
+        await changeOwnPasswordRequest(values);
+        return;
+      }
+      await setUserPasswordRequest(user.id, values.newPassword);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, mustResetPassword: true } : u)));
+    },
+    [],
+  );
 
   const deleteUser = useCallback(async (user: ManagedUser) => {
     await deleteUserRequest(user.id);
@@ -66,7 +78,7 @@ export function useManageUsersFacade() {
     createUser,
     toggleAdmin,
     toggleActive,
-    resetPassword,
+    setPassword,
     deleteUser,
     reload: load,
   };

@@ -1,6 +1,6 @@
 import { requireAdminSession, AuthError } from "@/lib/require-session";
 import { createUser, listUsers } from "@/features/auth/services/users.service";
-import { isPasswordStrongEnough } from "@/lib/password";
+import { isPasswordStrongEnough, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     }
     if (!isPasswordStrongEnough(password)) {
       return Response.json(
-        { error: "Password must be at least 8 characters and include upper, lower case letters and a number." },
+        { error: PASSWORD_POLICY_MESSAGE },
         { status: 400 },
       );
     }

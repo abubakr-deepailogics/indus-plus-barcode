@@ -23,33 +23,3 @@ export async function verifyPassword(
   if (derivedKey.length !== expected.length) return false;
   return timingSafeEqual(derivedKey, expected);
 }
-
-// ponytail: length/character-class checks only — no breach-list/dictionary check, add a zxcvbn-style strength check if needed later.
-export function isPasswordStrongEnough(password: string): boolean {
-  return (
-    password.length >= 8 &&
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /[0-9]/.test(password)
-  );
-}
-
-export function generateStrongPassword(): string {
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnpqrstuvwxyz";
-  const digits = "23456789";
-  const symbols = "!@#$%^&*";
-  const all = upper + lower + digits + symbols;
-
-  const pick = (chars: string) => chars[randomBytes(1)[0] % chars.length];
-  const required = [pick(upper), pick(lower), pick(digits), pick(symbols)];
-  const rest = Array.from({ length: 8 }, () => pick(all));
-
-  const combined = [...required, ...rest];
-  // Fisher-Yates shuffle so the required chars aren't always in the first 4 slots.
-  for (let i = combined.length - 1; i > 0; i--) {
-    const j = randomBytes(1)[0] % (i + 1);
-    [combined[i], combined[j]] = [combined[j], combined[i]];
-  }
-  return combined.join("");
-}

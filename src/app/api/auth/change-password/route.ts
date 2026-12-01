@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
 import { requireSession, AuthError } from "@/lib/require-session";
 import { setUserPassword, verifyCurrentPassword } from "@/features/auth/services/users.service";
-import { isPasswordStrongEnough } from "@/lib/password";
-import { createSessionToken, setSessionCookie } from "@/lib/session";
+import { isPasswordStrongEnough, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
+import { setPasswordResetResolvedCookie } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireSession();
 
-    let body: { currentPassword?: string; newPassword?: string };
+    let body: { currentPassword?: unknown; newPassword?: unknown };
     try {
       body = await request.json();
     } catch {
@@ -18,14 +18,11 @@ export async function POST(request: Request) {
     }
 
     const { currentPassword, newPassword } = body;
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== "string" || typeof newPassword !== "string" || !currentPassword || !newPassword) {
       return Response.json({ error: "Current and new password are required." }, { status: 400 });
     }
     if (!isPasswordStrongEnough(newPassword)) {
-      return Response.json(
-        { error: "New password must be at least 8 characters and include upper, lower case letters and a number." },
-        { status: 400 },
-      );
+      return Response.json({ error: PASSWORD_POLICY_MESSAGE }, { status: 400 });
     }
 
     const valid = await verifyCurrentPassword(session.userId, currentPassword);
@@ -34,16 +31,7 @@ export async function POST(request: Request) {
     }
 
     await setUserPassword(session.userId, newPassword, false);
-
-    const token = createSessionToken({
-      userId: session.userId,
-      email: session.email,
-      displayName: session.displayName,
-      isAdmin: session.isAdmin,
-      mustResetPassword: false,
-    });
-    const store = await cookies();
-    await setSessionCookie(store, token, request.url);
+    await setPasswordResetResolvedCookie(await cookies(), session, request.url);
 
     return Response.json({ ok: true });
   } catch (err) {

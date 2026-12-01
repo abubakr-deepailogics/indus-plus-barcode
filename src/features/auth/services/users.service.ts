@@ -159,10 +159,10 @@ export async function setUserPassword(
   userId: number,
   newPassword: string,
   forceResetOnNextLogin: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const passwordHash = await hashPassword(newPassword);
   const pool = await getPool("pitSystem");
-  await pool
+  const result = await pool
     .request()
     .input("userId", sql.Int, userId)
     .input("passwordHash", sql.NVarChar, passwordHash)
@@ -170,6 +170,15 @@ export async function setUserPassword(
     .query(
       "UPDATE dbo.Users SET PasswordHash = @passwordHash, MustResetPassword = @mustReset, UpdatedAt = GETDATE() WHERE UserId = @userId",
     );
+  return result.rowsAffected[0] > 0;
+}
+
+export async function clearMustResetPassword(userId: number): Promise<void> {
+  const pool = await getPool("pitSystem");
+  await pool
+    .request()
+    .input("userId", sql.Int, userId)
+    .query("UPDATE dbo.Users SET MustResetPassword = 0, UpdatedAt = GETDATE() WHERE UserId = @userId");
 }
 
 export async function deleteUser(userId: number): Promise<boolean> {
