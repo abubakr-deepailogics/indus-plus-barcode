@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { AuthUser, PageKey, PageOperation, UserPermission } from "@/features/auth/types";
 import { useDepartment } from "@/lib/department-context";
+import { permissionDepartmentFor } from "@/features/auth/permissions-schema";
 
 type AuthContextValue = {
   user: AuthUser | null;
@@ -57,9 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (pageKey: PageKey, operation: PageOperation) => {
       if (!user) return false;
       if (user.isAdmin) return true;
-      // GDP has no separately managed pages yet; retain the legacy Sewing
-      // grant for that route until GDP access is introduced.
-      const permissionDepartment = department === "gdp" ? "sewing" : department;
+      const permissionDepartment = permissionDepartmentFor(pageKey, department);
       return !!permissions?.some(
         (p) => p.department === permissionDepartment && p.pageKey === pageKey && p.operation === operation,
       );

@@ -41,9 +41,10 @@ export type PageOperation = "create" | "read" | "update" | "delete";
 // User access is granted independently for each production department. Keep
 // this deliberately separate from the UI's broader DepartmentKey (which also
 // contains GDP) because only these three departments have this workflow.
-export type PermissionDepartment = "sewing" | "washing" | "finishing";
+export type PermissionDepartment = "sewing" | "washing" | "finishing" | "planning";
 
 export type PageKey =
+  | "cut-planning"
   | "cut-report"
   | "washing-cut-report"
   | "style-bulletin"

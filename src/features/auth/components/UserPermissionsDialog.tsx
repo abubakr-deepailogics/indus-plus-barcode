@@ -10,7 +10,7 @@ import {
   ClipboardList,
   Droplets,
   Eye,
-  FileText,
+  Layers,
   Loader2,
   Paperclip,
   Pencil,
@@ -24,7 +24,6 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-  UserRound,
   Users,
   X,
   type LucideIcon,
@@ -43,6 +42,7 @@ import {
   PAGE_KEYS,
   PAGE_KEYS_BY_DEPARTMENT,
   PAGE_PERMISSION_SCHEMA,
+  PERMISSION_DEPARTMENTS,
 } from "@/features/auth/permissions-schema";
 import {
   fetchUserPermissions,
@@ -56,13 +56,8 @@ import type {
   UserPermission,
 } from "@/features/auth/types";
 
-const PERMISSION_DEPARTMENTS: { id: PermissionDepartment; label: string }[] = [
-  { id: "sewing", label: "Sewing" },
-  { id: "washing", label: "Washing" },
-  { id: "finishing", label: "Finishing" },
-];
-
 const PAGE_ICONS: Record<PageKey, LucideIcon> = {
+  "cut-planning": Layers,
   "cut-report": Scissors,
   "washing-cut-report": Droplets,
   "style-bulletin": ClipboardList,
@@ -77,6 +72,7 @@ const PAGE_ICONS: Record<PageKey, LucideIcon> = {
 };
 
 const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
+  "cut-planning": "Plan marker rows per work order and generate bundles.",
   "cut-report": "View production cutting details.",
   "washing-cut-report": "View, enter, and remove Washing cut rows.",
   "style-bulletin": "View order operations and bulletin information.",
@@ -96,6 +92,16 @@ const OPERATION_ICONS: Record<PageOperation, LucideIcon> = {
   update: Pencil,
   delete: Trash2,
 };
+
+// Every page shows all four actions in this fixed order so the grid reads the
+// same everywhere; ones the page doesn't support render disabled. A page's
+// schema label (e.g. "Add", "Unscan") overrides the default label here.
+const STANDARD_OPERATIONS: { key: PageOperation; label: string }[] = [
+  { key: "read", label: "View" },
+  { key: "create", label: "Create" },
+  { key: "update", label: "Edit" },
+  { key: "delete", label: "Delete" },
+];
 
 const OPERATION_DESCRIPTIONS: Record<PageOperation, string> = {
   read: "Open this area and view its information.",
@@ -157,6 +163,11 @@ function operationDescription(
 ): string {
   if (pageKey === "coupon-tracing-unscan" && operation === "create") {
     return "Reverse an eligible coupon scan. Wage-locked coupons stay protected.";
+  }
+  if (pageKey === "cut-planning") {
+    if (operation === "create") return "Generate bundles from a saved cut number.";
+    if (operation === "update") return "Add or change marker rows and save the plan.";
+    if (operation === "delete") return "Remove marker rows from a saved plan.";
   }
   if (pageKey === "washing-cut-report" && operation === "delete") {
     return "Remove a saved cut row while keeping its audit history.";
@@ -434,7 +445,7 @@ export function UserPermissionsDialog({
                   }}
                 />
               </div>
-              <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+              <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1">
                 {PERMISSION_DEPARTMENTS.map(({ id, label }) => (
                   <button
                     key={id}
@@ -764,20 +775,24 @@ function PermissionGroup({
           )}
         </div>
         <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-          {operations.length} {operations.length === 1 ? "action" : "actions"}
+          {operations.length} of {STANDARD_OPERATIONS.length} available
         </span>
       </div>
       <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-        {operations.map((operation) => (
-          <PermissionOption
-            key={operation.key}
-            pageKey={pageKey}
-            operation={operation}
-            checked={granted.has(permissionKey(department, pageKey, operation.key))}
-            disabled={disabled}
-            onChange={(checked) => onChange(pageKey, operation.key, checked)}
-          />
-        ))}
+        {STANDARD_OPERATIONS.map((standard) => {
+          const supported = operations.find((operation) => operation.key === standard.key);
+          return (
+            <PermissionOption
+              key={standard.key}
+              pageKey={pageKey}
+              operation={supported ?? standard}
+              unavailable={!supported}
+              checked={!!supported && granted.has(permissionKey(department, pageKey, standard.key))}
+              disabled={disabled || !supported}
+              onChange={(checked) => onChange(pageKey, standard.key, checked)}
+            />
+          );
+        })}
       </div>
     </section>
   );
@@ -786,12 +801,15 @@ function PermissionGroup({
 function PermissionOption({
   pageKey,
   operation,
+  unavailable = false,
   checked,
   disabled,
   onChange,
 }: {
   pageKey: PageKey;
   operation: { key: PageOperation; label: string };
+  /** The page has no such action; shown greyed out for a consistent grid. */
+  unavailable?: boolean;
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
@@ -802,10 +820,13 @@ function PermissionOption({
       : OPERATION_ICONS[operation.key];
   return (
     <label
-      className={`flex min-h-[82px] cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70 ${
-        checked
-          ? "border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50/70"
-          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
+      title={unavailable ? "This action doesn't apply to this page." : undefined}
+      className={`flex min-h-[82px] cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors has-[:disabled]:cursor-not-allowed ${
+        unavailable
+          ? "border-dashed border-slate-200 bg-slate-50/60 opacity-50"
+          : checked
+            ? "border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50/70 has-[:disabled]:opacity-70"
+            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70 has-[:disabled]:opacity-70"
       }`}
     >
       <Checkbox
@@ -828,7 +849,9 @@ function PermissionOption({
           {operation.label}
         </span>
         <span className="mt-1 block text-[11px] leading-relaxed text-slate-500">
-          {operationDescription(pageKey, operation.key)}
+          {unavailable
+            ? "Not applicable to this page."
+            : operationDescription(pageKey, operation.key)}
         </span>
       </span>
       {checked && <Check className="mt-0.5 size-4 shrink-0 text-indigo-600" />}

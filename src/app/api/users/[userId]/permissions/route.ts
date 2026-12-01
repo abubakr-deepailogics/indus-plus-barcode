@@ -3,10 +3,10 @@ import {
   getPermissionsForUser,
   replacePermissionsForUser,
 } from "@/features/auth/services/user-permissions.service";
-import { ALLOWED_OPERATIONS_BY_PAGE_KEY } from "@/features/auth/permissions-schema";
-import type { PermissionDepartment, UserPermission } from "@/features/auth/types";
+import { ALLOWED_OPERATIONS_BY_PAGE_KEY, PERMISSION_DEPARTMENTS } from "@/features/auth/permissions-schema";
+import type { UserPermission } from "@/features/auth/types";
 
-const PERMISSION_DEPARTMENTS: readonly PermissionDepartment[] = ["sewing", "washing", "finishing"];
+const PERMISSION_DEPARTMENT_IDS = new Set<string>(PERMISSION_DEPARTMENTS.map((d) => d.id));
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ user
     const valid = permissions.every(
       (p) =>
         p &&
-        PERMISSION_DEPARTMENTS.includes(p.department as PermissionDepartment) &&
+        PERMISSION_DEPARTMENT_IDS.has(p.department) &&
         typeof p.pageKey === "string" &&
         ALLOWED_OPERATIONS_BY_PAGE_KEY[p.pageKey as keyof typeof ALLOWED_OPERATIONS_BY_PAGE_KEY]?.includes(
           p.operation,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAuth } from "@/features/auth/context/auth-context";
 import {
   AlertCircle,
   Check,
@@ -123,6 +124,10 @@ function makePlan(group: CutPlanningInseamGroup): CutPlanRow {
 }
 
 export default function CutPlanningPage() {
+  const { can } = useAuth();
+  const canSave = can("cut-planning", "update");
+  const canDelete = can("cut-planning", "delete");
+  const canGenerate = can("cut-planning", "create");
   const [workOrder, setWorkOrder] = useState("");
   const [data, setData] = useState<CutPlanningData | null>(null);
   const [plans, setPlans] = useState<CutPlanRow[]>([]);
@@ -718,7 +723,7 @@ export default function CutPlanningPage() {
 
   async function deleteRow(index: number, group: CutPlanningInseamGroup) {
     const plan = plans[index];
-    if (!plan) return;
+    if (!plan || !canDelete) return;
     if (!plan.id) {
       remove(index, group);
       setPendingDelete(null);
@@ -767,6 +772,7 @@ export default function CutPlanningPage() {
       plan.shade.trim(),
     );
   const requestRemove = (index: number, group: CutPlanningInseamGroup) => {
+    if (!canDelete) return;
     if (hasRowData(plans[index])) setPendingDelete({ type: "plan", index, group });
     else void deleteRow(index, group);
   };
@@ -829,6 +835,7 @@ export default function CutPlanningPage() {
   );
 
   async function save() {
+    if (!canSave) return;
     if (!workOrder) {
       setError("Enter a Work Order before saving.");
       return;
@@ -950,6 +957,7 @@ export default function CutPlanningPage() {
     setPlans((current) => [...current, ...groups.map(makePlan)]);
   };
   const generateBundlesFromSelection = async () => {
+    if (!canGenerate) return;
     if (!workOrder || !selectedBundleCut || (!hasShadeSplit && Number(bundleQty) <= 0)) return;
     if (isDirty) {
       setError("Save Cut Planning before generating bundles so the preview and generated quantities match.");
@@ -1164,6 +1172,7 @@ export default function CutPlanningPage() {
       return current.filter((_, index) => !targets.has(index));
     }));
   const requestRemoveMarkerSet = (rowIndex: number) => {
+    if (!canDelete) return;
     const containsData = groupedPlans.some(({ rows }) => {
       const row = rows[rowIndex];
       return row ? hasRowData(row.plan) : false;
@@ -1707,7 +1716,9 @@ export default function CutPlanningPage() {
                     <button
                       type="button"
                       onClick={() => requestRemoveMarkerSet(rowIndex)}
-                      className="p-2 text-rose-600 hover:bg-rose-50"
+                      disabled={!canDelete}
+                      title={canDelete ? undefined : "You don't have permission to delete rows."}
+                      className="p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                       aria-label={`Remove marker row ${rowIndex + 1}`}
                     >
                       <Trash2 className="size-4" />
@@ -1773,7 +1784,7 @@ export default function CutPlanningPage() {
             New marker row added
           </span>
         )}
-        <button type="button" onClick={() => { setSelectedBundleCut(""); setShadeQuantities({}); setBundleQty(""); setShowBundlePreview(false); setShowBundleModal(true); }} className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+        <button type="button" disabled={!canGenerate} title={canGenerate ? undefined : "You don't have permission to generate bundles."} onClick={() => { setSelectedBundleCut(""); setShadeQuantities({}); setBundleQty(""); setShowBundlePreview(false); setShowBundleModal(true); }} className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
           Generate bundle
         </button>
       </div>
@@ -1997,7 +2008,9 @@ export default function CutPlanningPage() {
                           type="button"
                           aria-label={`Remove marker row ${row + 1}`}
                           onClick={() => requestRemove(index, group)}
-                          className="p-2 text-rose-600 hover:bg-rose-50"
+                          disabled={!canDelete}
+                      title={canDelete ? undefined : "You don't have permission to delete rows."}
+                      className="p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                         >
                           <Trash2 className="size-4" />
                         </button>
@@ -2149,7 +2162,8 @@ export default function CutPlanningPage() {
             <button
               type="button"
               onClick={save}
-              disabled={saving || !workOrder || groups.length === 0}
+              disabled={saving || !canSave || !workOrder || groups.length === 0}
+              title={canSave ? undefined : "You don't have permission to save cut planning."}
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? "Saving..." : "Save"}
@@ -2420,7 +2434,9 @@ export default function CutPlanningPage() {
                                 type="button"
                                 aria-label={`Remove marker row ${row + 1}`}
                                 onClick={() => requestRemove(index, group)}
-                                className="p-2 text-rose-600 hover:bg-rose-50"
+                                disabled={!canDelete}
+                      title={canDelete ? undefined : "You don't have permission to delete rows."}
+                      className="p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                               >
                                 <Trash2 className="size-4" />
                               </button>
