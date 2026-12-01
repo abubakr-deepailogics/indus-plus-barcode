@@ -498,6 +498,7 @@ export default function ManageUsersPage() {
       {cardEditor && (
         <PermissionCardDialog
           card={cardEditor.card}
+          cards={permissionCards.cards}
           users={users}
           onSave={permissionCards.saveCard}
           onDelete={permissionCards.deleteCard}

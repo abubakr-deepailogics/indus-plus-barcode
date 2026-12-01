@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  CopyCheck,
   IdCard,
   Loader2,
   Save,
@@ -26,6 +27,7 @@ import {
 import { PermissionEditor } from "@/features/auth/components/PermissionEditor";
 import { initialsFor } from "@/features/auth/user-display";
 import {
+  ALL_PERMISSION_KEYS,
   countGrantable,
   fromPermissionKeys,
   toPermissionKeys,
@@ -43,18 +45,74 @@ function sameSet<T>(a: Set<T>, b: Set<T>): boolean {
 }
 
 /**
+ * Other cards granting exactly the same permissions as `granted` (members
+ * are ignored). Only currently grantable keys are compared, so a stale row
+ * on an old card can't hide a real duplicate. An empty set never matches:
+ * every empty card would otherwise "duplicate" every other one.
+ */
+export function findDuplicateCards(
+  granted: Set<string>,
+  cards: PermissionCard[],
+  excludeId: number | null,
+): PermissionCard[] {
+  const grantable = (keys: Iterable<string>) =>
+    new Set([...keys].filter((key) => ALL_PERMISSION_KEYS.has(key)));
+  const target = grantable(granted);
+  if (target.size === 0) return [];
+  return cards.filter(
+    (c) =>
+      c.id !== excludeId &&
+      sameSet(grantable(toPermissionKeys(c.permissions)), target),
+  );
+}
+
+type DeletionImpact = {
+  user: ManagedUser;
+  otherCards: number;
+  losesAll: boolean;
+};
+
+/**
+ * Who is on `card` and what deleting it leaves them with. Access is the union
+ * of a user's cards, so only members with no other card end up with nothing
+ * (admins keep full access regardless). Those are listed first.
+ */
+export function deletionImpact(
+  card: PermissionCard,
+  allCards: PermissionCard[],
+  users: ManagedUser[],
+): DeletionImpact[] {
+  const usersById = new Map(users.map((u) => [u.id, u]));
+  return card.userIds
+    .flatMap((id) => {
+      const user = usersById.get(id);
+      if (!user) return [];
+      const otherCards = allCards.filter(
+        (c) => c.id !== card.id && c.userIds.includes(id),
+      ).length;
+      return [
+        { user, otherCards, losesAll: !user.isAdmin && otherCards === 0 },
+      ];
+    })
+    .sort((a, b) => Number(b.losesAll) - Number(a.losesAll));
+}
+
+/**
  * Create (card = null) or view/edit a permission card: its details, its
  * permissions (same editor as per-user permissions) and its members.
  * Mount it only while open — state is seeded from `card` once.
  */
 export function PermissionCardDialog({
   card,
+  cards,
   users,
   onClose,
   onSave,
   onDelete,
 }: {
   card: PermissionCard | null;
+  /** All cards, to tell who keeps access from another card on delete. */
+  cards: PermissionCard[];
   users: ManagedUser[];
   onClose: () => void;
   onSave: (id: number | null, input: PermissionCardInput) => Promise<void>;
@@ -77,6 +135,10 @@ export function PermissionCardDialog({
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Set when Save finds another card with the same permissions; the user
+  // then confirms ("Create anyway") or goes back to change them.
+  const [duplicates, setDuplicates] = useState<PermissionCard[] | null>(null);
 
   const isNew = card === null;
   const permissionCount = countGrantable(granted);
@@ -113,6 +175,16 @@ export function PermissionCardDialog({
 
   async function save() {
     if (!canSave) return;
+    const matches = findDuplicateCards(granted, cards, card?.id ?? null);
+    if (matches.length > 0) {
+      setDuplicates(matches);
+      return;
+    }
+    await persist();
+  }
+
+  async function persist() {
+    setDuplicates(null);
     setBusy("saving");
     setError(null);
     try {
@@ -132,16 +204,15 @@ export function PermissionCardDialog({
   async function remove() {
     if (!card || busy) return;
     setBusy("deleting");
-    setError(null);
+    setDeleteError(null);
     try {
       await onDelete(card.id);
       onClose();
     } catch (err) {
-      setError(
+      setDeleteError(
         err instanceof Error ? err.message : "Could not delete the card.",
       );
       setBusy(null);
-      setConfirmingDelete(false);
     }
   }
 
@@ -255,44 +326,22 @@ export function PermissionCardDialog({
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-slate-50/80 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
           <div className="flex min-h-5 items-center gap-3 text-xs">
-            {!isNew &&
-              (confirmingDelete ? (
-                <span className="flex items-center gap-2">
-                  <span className="font-medium text-rose-700">
-                    Delete this card?
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={!!busy}
-                    onClick={remove}
-                  >
-                    {busy === "deleting" ? "Deleting..." : "Delete"}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={!!busy}
-                    onClick={() => setConfirmingDelete(false)}
-                  >
-                    Keep
-                  </Button>
-                </span>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={!!busy}
-                  onClick={() => setConfirmingDelete(true)}
-                  className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                >
-                  <Trash2 data-icon="inline-start" />
-                  Delete card
-                </Button>
-              ))}
+            {!isNew && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={!!busy}
+                onClick={() => {
+                  setDeleteError(null);
+                  setConfirmingDelete(true);
+                }}
+                className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+              >
+                <Trash2 data-icon="inline-start" />
+                Delete card
+              </Button>
+            )}
             {error ? (
               <span className="flex items-center gap-2 text-rose-700">
                 <AlertCircle className="size-4 shrink-0" />
@@ -351,6 +400,235 @@ export function PermissionCardDialog({
         >
           <X className="size-4" />
         </Button>
+      </DialogContent>
+      {duplicates && (
+        <DuplicateCardWarning
+          duplicates={duplicates}
+          actions={permissionCount}
+          isNew={isNew}
+          onBack={() => setDuplicates(null)}
+          onConfirm={persist}
+        />
+      )}
+      {card && confirmingDelete && (
+        <DeleteCardConfirm
+          card={card}
+          impact={deletionImpact(card, cards, users)}
+          deleting={busy === "deleting"}
+          error={deleteError}
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={remove}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+/** Warns that another card already grants exactly these permissions. */
+function DuplicateCardWarning({
+  duplicates,
+  actions,
+  isNew,
+  onBack,
+  onConfirm,
+}: {
+  duplicates: PermissionCard[];
+  actions: number;
+  isNew: boolean;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  const single = duplicates.length === 1;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onBack()}>
+      <DialogContent
+        data-client-brand
+        showCloseButton={false}
+        className="w-full max-w-[calc(100%-2rem)] gap-0 overflow-hidden border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl sm:max-w-[440px]"
+      >
+        <div className="px-6 pt-6">
+          <div className="flex size-11 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-8 ring-amber-50/50">
+            <CopyCheck className="size-5" />
+          </div>
+          <DialogTitle className="mt-4 text-base font-semibold text-slate-950">
+            {single
+              ? "A card with these permissions already exists"
+              : "Cards with these permissions already exist"}
+          </DialogTitle>
+          <DialogDescription className="mt-1.5 text-sm leading-relaxed text-slate-500">
+            {single ? "This card" : "Each of these cards"} already grants
+            exactly the same {actions} {actions === 1 ? "action" : "actions"}.
+            Assigning people to {single ? "it" : "one of them"} keeps your cards
+            easier to manage.
+          </DialogDescription>
+        </div>
+
+        <ul className="mx-6 mt-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+          {duplicates.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100">
+                <IdCard className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold text-slate-900">
+                  {c.name}
+                </span>
+                {c.description && (
+                  <span className="block truncate text-[11px] text-slate-500">
+                    {c.description}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 tabular-nums">
+                {c.userIds.length}{" "}
+                {c.userIds.length === 1 ? "member" : "members"}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-6 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/80 px-6 py-3.5">
+          <Button type="button" variant="outline" onClick={onBack}>
+            Go back
+          </Button>
+          <Button type="button" onClick={onConfirm} className="min-w-[124px]">
+            {isNew ? "Create anyway" : "Save anyway"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Spells out exactly who is affected before a card is deleted. */
+function DeleteCardConfirm({
+  card,
+  impact,
+  deleting,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  card: PermissionCard;
+  impact: DeletionImpact[];
+  deleting: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const actions = countGrantable(toPermissionKeys(card.permissions));
+  const losingAll = impact.filter((i) => i.losesAll).length;
+  const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !deleting && onCancel()}>
+      <DialogContent
+        data-client-brand
+        showCloseButton={false}
+        className="w-full max-w-[calc(100%-2rem)] gap-0 overflow-hidden border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl sm:max-w-[460px]"
+      >
+        <div className="px-6 pt-6">
+          <div className="flex size-11 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-8 ring-rose-50/50">
+            <Trash2 className="size-5" />
+          </div>
+          <DialogTitle className="mt-4 text-base font-semibold text-slate-950">
+            Delete &ldquo;{card.name}&rdquo;?
+          </DialogTitle>
+          <DialogDescription className="mt-1.5 text-sm leading-relaxed text-slate-500">
+            {impact.length === 0
+              ? "No one is assigned to this card, so nobody loses access. This can\u2019t be undone."
+              : `Its ${actions} ${actions === 1 ? "action is" : "actions are"} removed from ${people(impact.length)} right away. This can\u2019t be undone.`}
+          </DialogDescription>
+        </div>
+
+        {impact.length > 0 && (
+          <div className="mt-4 px-6">
+            {losingAll > 0 && (
+              <div className="mb-3 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-900">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-rose-600" />
+                <p>
+                  <strong>
+                    {people(losingAll)} will have no permissions at all
+                  </strong>{" "}
+                  and won&rsquo;t be able to open any page until you assign
+                  {losingAll === 1 ? " them" : " each of them"} another card.
+                </p>
+              </div>
+            )}
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Assigned to {people(impact.length)}
+            </p>
+            <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+              {impact.map(({ user, otherCards, losesAll }) => (
+                <li
+                  key={user.id}
+                  className="flex items-center gap-3 px-3 py-2.5"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">
+                    {initialsFor(user)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-slate-900">
+                      {user.displayName || user.email}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-500">
+                      {user.email}
+                    </span>
+                  </span>
+                  {user.isAdmin ? (
+                    <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                      Admin · full access
+                    </span>
+                  ) : losesAll ? (
+                    <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">
+                      No access left
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                      Keeps {otherCards} other{" "}
+                      {otherCards === 1 ? "card" : "cards"}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="mx-6 mt-3 flex items-center gap-2 text-xs text-rose-700"
+          >
+            <AlertCircle className="size-4 shrink-0" />
+            {error}
+          </p>
+        )}
+
+        <div className="mt-6 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/80 px-6 py-3.5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={deleting}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="min-w-[116px]"
+          >
+            {deleting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Trash2 data-icon="inline-start" />
+            )}
+            {deleting ? "Deleting..." : "Delete card"}
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
