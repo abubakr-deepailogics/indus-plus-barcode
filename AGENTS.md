@@ -36,6 +36,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Secrets/config: all secrets via env vars, documented in `.env.local.example` (never commit real values in `.env`). Firebase `NEXT_PUBLIC_*` keys are client-exposed by design; MSSQL connection string is server-only, never used in client components.
 - Lint/build gates: `npm run lint` and `npm run build` must pass before considering a change done.
 
+# Error logging
+
+- Never use `console.*` in `src/` (lint error). Server code: `logger.error(msg, err)` / `logger.warn(...)` from `@/lib/logger`. Browser code: `reportClientError(msg, err)` from `@/lib/logger/client`.
+- Every Route Handler export is wrapped: `export const GET = withRoute(async function GET(request: Request) { ... })` (from `@/lib/logger/with-route`). It sets the request context (requestId, user, ip), logs unhandled errors and returns a 500 with the requestId. Throw `HttpError`/`AuthError` (`@/lib/http-error`) for a clean 4xx.
+- Errors land in `logs/error-YYYY-MM-DD.log` (JSON lines, kept 30 days), tagged with `requestId` (also in the `x-request-id` response header) and the user. Page crashes show a `Ref:` digest that matches `err.digest` in the log.
+- Never put passwords, tokens or connection strings in log data. Sensitive-looking keys are redacted, but don't rely on it.
+
 # Testing & verification
 
 - No test framework is configured in this repo yet. Until one exists, verify changes via `npm run lint`, `npm run build`, and manually exercising the affected route/page.

@@ -48,3 +48,6 @@ __pycache__/
 
 # next dev --experimental-https self-signed certs
 /certificates
+
+# Server error logs (src/lib/logger)
+/logs/

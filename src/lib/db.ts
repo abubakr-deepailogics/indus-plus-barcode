@@ -1,4 +1,5 @@
 import sql from "mssql";
+import { logger } from "@/lib/logger";
 
 // Attach the failing SQL text to every query error (as `err.sqlText`), so
 // server logs show WHICH query timed out or failed to parse instead of a bare
@@ -53,6 +54,9 @@ export async function getPool(db: Database) {
     // objects (they're being looked up on the wrong server entirely). Each
     // key needs its own real, independent pool instance.
     const pool = new sql.ConnectionPool(connectionString);
+    // An idle connection dropping emits 'error' on the pool; unhandled, that
+    // crashes the process. Log it; the pool replaces broken connections itself.
+    pool.on("error", (err) => logger.error("DB pool error", { db, err }));
     pools[db] = pool.connect().catch((err) => {
       // Don't cache a permanently-broken pool — a transient connect failure
       // (network blip, DB briefly unreachable) would otherwise wedge this

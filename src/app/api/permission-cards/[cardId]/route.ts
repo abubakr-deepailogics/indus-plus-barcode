@@ -5,6 +5,8 @@ import {
   PermissionCardInputError,
   updatePermissionCard,
 } from "@/features/auth/services/permission-cards.service";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +25,11 @@ function errorResponse(err: unknown, action: string): Response {
   if (err instanceof PermissionCardInputError) {
     return Response.json({ error: err.message }, { status: 400 });
   }
-  console.error(`${action} permission card failed`, err);
+  logger.error(`${action} permission card failed`, err);
   return Response.json({ error: `Failed to ${action} permission card.` }, { status: 500 });
 }
 
-export async function PUT(request: Request, { params }: Params) {
+export const PUT = withRoute(async function PUT(request: Request, { params }: Params) {
   try {
     await requireAdminSession();
     const cardId = await parseCardId(params);
@@ -43,9 +45,9 @@ export async function PUT(request: Request, { params }: Params) {
   } catch (err) {
     return errorResponse(err, "update");
   }
-}
+});
 
-export async function DELETE(_request: Request, { params }: Params) {
+export const DELETE = withRoute(async function DELETE(_request: Request, { params }: Params) {
   try {
     await requireAdminSession();
     const cardId = await parseCardId(params);
@@ -59,4 +61,4 @@ export async function DELETE(_request: Request, { params }: Params) {
   } catch (err) {
     return errorResponse(err, "delete");
   }
-}
+});

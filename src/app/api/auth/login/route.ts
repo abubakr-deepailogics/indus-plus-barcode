@@ -1,10 +1,11 @@
 import { cookies } from "next/headers";
 import { verifyCredentials } from "@/features/auth/services/users.service";
 import { createSessionToken, setSessionCookie } from "@/lib/session";
+import { withRoute } from "@/lib/logger/with-route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   let body: { email?: string; password?: string };
   try {
     body = await request.json();
@@ -35,4 +36,4 @@ export async function POST(request: Request) {
   await setSessionCookie(store, token, request.url);
 
   return Response.json({ user: result.user, mustResetPassword: result.mustResetPassword });
-}
+});

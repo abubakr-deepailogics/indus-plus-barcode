@@ -1,10 +1,12 @@
 import { requireAdminSession, AuthError } from "@/lib/require-session";
 import { createUser, listUsers } from "@/features/auth/services/users.service";
 import { isPasswordStrongEnough, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export const GET = withRoute(async function GET() {
   try {
     await requireAdminSession();
     const users = await listUsers();
@@ -13,12 +15,12 @@ export async function GET() {
     if (err instanceof AuthError) {
       return Response.json({ error: err.message }, { status: err.status });
     }
-    console.error("list users failed", err);
+    logger.error("list users failed", err);
     return Response.json({ error: "Failed to load users." }, { status: 500 });
   }
-}
+});
 
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   try {
     const session = await requireAdminSession();
 
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
     if (err instanceof Error && /already exists/i.test(err.message)) {
       return Response.json({ error: err.message }, { status: 409 });
     }
-    console.error("create user failed", err);
+    logger.error("create user failed", err);
     return Response.json({ error: "Failed to create user." }, { status: 500 });
   }
-}
+});

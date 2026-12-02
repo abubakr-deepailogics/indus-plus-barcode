@@ -1,9 +1,11 @@
 import { requireAdminSession, AuthError } from "@/lib/require-session";
 import { deleteUser, updateUser } from "@/features/auth/services/users.service";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
+export const PATCH = withRoute(async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
   try {
     const session = await requireAdminSession();
     const { userId: userIdStr } = await params;
@@ -33,12 +35,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
     if (err instanceof AuthError) {
       return Response.json({ error: err.message }, { status: err.status });
     }
-    console.error("update user failed", err);
+    logger.error("update user failed", err);
     return Response.json({ error: "Failed to update user." }, { status: 500 });
   }
-}
+});
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ userId: string }> }) {
+export const DELETE = withRoute(async function DELETE(request: Request, { params }: { params: Promise<{ userId: string }> }) {
   try {
     const session = await requireAdminSession();
     const { userId: userIdStr } = await params;
@@ -60,7 +62,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ u
     if (err instanceof AuthError) {
       return Response.json({ error: err.message }, { status: err.status });
     }
-    console.error("delete user failed", err);
+    logger.error("delete user failed", err);
     return Response.json({ error: "Failed to delete user." }, { status: 500 });
   }
-}
+});

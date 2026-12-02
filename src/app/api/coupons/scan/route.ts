@@ -11,6 +11,8 @@ import {
 } from "@/lib/department-classification";
 import { validateDummyEmployeeOperation } from "@/features/dummy-employees/services/dummy-employees.service";
 import { cutBoundSql, normalizeCutNo } from "@/lib/cut-number";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ interface CouponRow {
   CutNo: string | null;
 }
 
-export async function GET(request: Request) {
+export const GET = withRoute(async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const barcode = searchParams.get("barcode") || "";
   const wo = searchParams.get("wo") || "";
@@ -220,8 +222,8 @@ export async function GET(request: Request) {
 
     return Response.json(unscanned);
   } catch (err: unknown) {
-    console.error("Coupon scan validation error:", err);
+    logger.error("Coupon scan validation error:", err);
     const msg = err instanceof Error ? err.message : "Internal Server Error";
     return Response.json({ error: msg }, { status: 500 });
   }
-}
+});

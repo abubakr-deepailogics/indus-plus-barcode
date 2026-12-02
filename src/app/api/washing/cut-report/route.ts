@@ -5,10 +5,12 @@ import {
   softDeleteWashingCutReportRow,
 } from "@/features/washing/services/washing-cut-report-service";
 import type { SaveWashingCutReportPayload } from "@/features/washing/types";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+export const GET = withRoute(async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const workOrder = searchParams.get("work_order") || "";
 
@@ -20,13 +22,13 @@ export async function GET(request: Request) {
     const data = await getWashingCutReport(workOrder);
     return Response.json(data);
   } catch (err: unknown) {
-    console.error("Washing Cut Report GET error:", err);
+    logger.error("Washing Cut Report GET error:", err);
     const message = err instanceof Error ? err.message : "Internal Server Error";
     return Response.json({ error: message }, { status: 500 });
   }
-}
+});
 
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   try {
     const body = (await request.json()) as SaveWashingCutReportPayload;
 
@@ -56,13 +58,13 @@ export async function POST(request: Request) {
       message: `Successfully saved ${result.insertedCount} washing cut detail row(s).`,
     });
   } catch (err: unknown) {
-    console.error("Washing Cut Report POST error:", err);
+    logger.error("Washing Cut Report POST error:", err);
     const message = err instanceof Error ? err.message : "Failed to save washing cut details.";
     return Response.json({ error: message }, { status: 500 });
   }
-}
+});
 
-export async function DELETE(request: Request) {
+export const DELETE = withRoute(async function DELETE(request: Request) {
   try {
     const body = (await request.json()) as { id?: unknown; workOrder?: unknown };
     const recordId = Number(body?.id);
@@ -81,8 +83,8 @@ export async function DELETE(request: Request) {
     await softDeleteWashingCutReportRow(recordId, workOrder, "system");
     return Response.json({ success: true });
   } catch (err: unknown) {
-    console.error("Washing Cut Report DELETE error:", err);
+    logger.error("Washing Cut Report DELETE error:", err);
     const message = err instanceof Error ? err.message : "Failed to delete washing cut detail.";
     return Response.json({ error: message }, { status: 500 });
   }
-}
+});

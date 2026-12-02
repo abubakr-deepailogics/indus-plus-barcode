@@ -2,6 +2,8 @@ import { getPool, sql } from "@/lib/db";
 import { logCouponActionHistory } from "@/features/qr-code-generation/services/coupon-history.service";
 import { findLockedDates } from "@/features/wages/services/wage-lock.service";
 import { readCouponFilter, findMatchingCoupons, chunk } from "../shared";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,7 @@ export const dynamic = "force-dynamic";
 // JSON error response.
 const PROGRESS_CHUNK_SIZE = 200; // matches logCouponActionHistory's own ROWS_PER_CHUNK
 
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   const body = await request.json();
   const parsed = readCouponFilter(body);
   if ("error" in parsed) {
@@ -111,7 +113,7 @@ export async function POST(request: Request) {
           unscannedCount: total,
         });
       } catch (err: unknown) {
-        console.error("Bulk coupon unscan error:", err);
+        logger.error("Bulk coupon unscan error:", err);
         const message = err instanceof Error ? err.message : "Internal Server Error";
         send({ status: "error", message });
       } finally {
@@ -123,4 +125,4 @@ export async function POST(request: Request) {
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson" },
   });
-}
+});
