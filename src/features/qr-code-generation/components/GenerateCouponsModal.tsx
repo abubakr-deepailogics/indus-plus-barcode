@@ -1,8 +1,7 @@
 "use client";
 
 import React from "react";
-import { X, Loader2, CheckCircle2, AlertCircle, AlertTriangle } from "lucide-react";
-import type { OperationsDetailRow } from "../types";
+import { X, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 
 interface GenerateCouponsModalProps {
   state: "confirm" | "generating" | "success" | "error";
@@ -14,9 +13,6 @@ interface GenerateCouponsModalProps {
   errorMessage?: string;
   onClose: () => void;
   onConfirm: () => void;
-  zeroRateOperations?: OperationsDetailRow[];
-  includeZeroRateOps?: boolean;
-  onIncludeZeroRateOpsChange?: (include: boolean) => void;
 }
 
 export function GenerateCouponsModal({
@@ -29,14 +25,8 @@ export function GenerateCouponsModal({
   errorMessage = "",
   onClose,
   onConfirm,
-  zeroRateOperations = [],
-  includeZeroRateOps = false,
-  onIncludeZeroRateOpsChange,
 }: GenerateCouponsModalProps) {
-  const effectiveOperationsCount = includeZeroRateOps
-    ? selectedOperationsCount
-    : selectedOperationsCount - zeroRateOperations.length;
-  const totalToGenerate = selectedBundlesCount * effectiveOperationsCount;
+  const totalToGenerate = selectedBundlesCount * selectedOperationsCount;
   const nothingToGenerate = totalToGenerate === 0;
 
   React.useEffect(() => {
@@ -100,7 +90,7 @@ export function GenerateCouponsModal({
                     Operations
                   </span>
                   <span className="text-base font-extrabold text-slate-800">
-                    {effectiveOperationsCount}
+                    {selectedOperationsCount}
                   </span>
                 </div>
                 <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 flex flex-col items-center">
@@ -112,30 +102,6 @@ export function GenerateCouponsModal({
                   </span>
                 </div>
               </div>
-
-              {/* Rate-0 warning — these operations are excluded by default */}
-              {zeroRateOperations.length > 0 && (
-                <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 text-left mb-4">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                    <p className="text-[11px] text-amber-800 font-semibold leading-relaxed">
-                      {zeroRateOperations.length} of {selectedOperationsCount}{" "}
-                      selected operations have Piece Rate 0 and won&apos;t be generated.
-                    </p>
-                  </div>
-                  <label className="flex items-center gap-2 mt-2.5 pl-5.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeZeroRateOps}
-                      onChange={(e) => onIncludeZeroRateOpsChange?.(e.target.checked)}
-                      className="rounded border-amber-300 text-[#4f46e5] focus:ring-[#4f46e5]/10 cursor-pointer w-3.5 h-3.5"
-                    />
-                    <span className="text-[11px] font-bold text-amber-800">
-                      Generate for these too
-                    </span>
-                  </label>
-                </div>
-              )}
 
               {/* Actions */}
               <div className="flex gap-2 w-full mt-2">

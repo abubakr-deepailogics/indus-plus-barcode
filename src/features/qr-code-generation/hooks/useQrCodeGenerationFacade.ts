@@ -8,6 +8,7 @@ import type {
   PageSetupConfig,
 } from "../types";
 import { DEFAULT_MARGINS } from "../types";
+import { hasPieceRate } from "../services/piece-rate";
 import { useGenerateCouponPdf } from "./useGenerateCouponPdf";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useWorkOrderParam } from "@/lib/use-work-order-param";
@@ -70,11 +71,6 @@ interface CouponGenerationStreamEvent {
   couponCount?: number;
 }
 
-function isZeroRateOp(op: OperationsDetailRow): boolean {
-  const rate = Number(op.rate);
-  return !op.rate || Number.isNaN(rate) || rate === 0;
-}
-
 interface QrCodeGenerationFacade {
   activeStyle: QrCodeStyleData;
   // Where the loaded work order's bundles came from; null when none is
@@ -127,10 +123,6 @@ interface QrCodeGenerationFacade {
   confirmGenerateCoupons: () => Promise<void>;
   isSelectionGenerated: boolean;
   handleDirectPrint: (codeType: "qr" | "barcode") => Promise<void>;
-
-  zeroRateOperations: OperationsDetailRow[];
-  includeZeroRateOps: boolean;
-  setIncludeZeroRateOps: (include: boolean) => void;
 }
 
 const emptyStyle: QrCodeStyleData = {
@@ -239,24 +231,6 @@ export function useQrCodeGenerationFacade(): QrCodeGenerationFacade {
   // "BundleNo|OpNo" keys, loaded from the DB so Print can enable for a
   // selection generated in an earlier session, not just this one.
   const [generatedPairs, setGeneratedPairs] = useState<Set<string>>(new Set());
-  const [includeZeroRateOps, setIncludeZeroRateOps] = useState(false);
-
-  // Deduped by opNo (keep first occurrence) — some work orders' style
-  // bulletins genuinely list an Operation Code more than once (see
-  // buildCouponCards' dedupeByKey), and this list's length is subtracted
-  // from a distinct-opNo count in GenerateCouponsModal's "effective
-  // operations" math; leaving duplicates in here would double-subtract a
-  // duplicated zero-rate op and undercount effectiveOperationsCount.
-  const zeroRateOperations = useMemo(() => {
-    const seenOpNos = new Set<string>();
-    return activeStyle.operations.filter((op) => {
-      if (!(op.lastOpSection && isZeroRateOp(op))) return false;
-      if (seenOpNos.has(op.opNo)) return false;
-      seenOpNos.add(op.opNo);
-      return true;
-    });
-  }, [activeStyle.operations]);
-
   const currentSelectionKey = useMemo(() => {
     const selBundles = activeStyle.bundles
       .filter((b) => b.sel)
@@ -403,15 +377,16 @@ export function useQrCodeGenerationFacade(): QrCodeGenerationFacade {
       }
       const fetchedOps = data.styleBulletins || [];
 
-      // Map database operations to OperationsDetailRow
-      const operations = fetchedOps.map((op, index: number) => ({
+      // Map database operations to OperationsDetailRow. Operations without a
+      // Piece Rate get no coupons in any department, so they're never listed.
+      const operations = fetchedOps.filter((op) => hasPieceRate(op.Piece_Rate)).map((op, index: number) => ({
         id: op.RowId || index,
         section: op.Section || "",
         seqNo: String(op.Operation_Sequence || ""),
         opNo: op.Operation_Code || "",
         operationName: op.Operation_Name || "",
         smv: op.Smv_Sam !== undefined ? String(op.Smv_Sam) : "0",
-        rate: op.Piece_Rate !== undefined ? String(op.Piece_Rate) : "0",
+        rate: String(op.Piece_Rate),
         skills:
           op.SkillLevel !== undefined ? String(op.SkillLevel) : "Un-Skilled",
         lastOpSection: false,
@@ -745,20 +720,13 @@ export function useQrCodeGenerationFacade(): QrCodeGenerationFacade {
       return;
     }
 
-    setIncludeZeroRateOps(false);
     setGenerateModalState("confirm");
     setCouponModalError("");
     setShowGenerateModal(true);
   };
 
   const confirmGenerateCoupons = async () => {
-    const operationsToSend = includeZeroRateOps
-      ? activeStyle.operations
-      : activeStyle.operations.map((op) =>
-          op.lastOpSection && isZeroRateOp(op)
-            ? { ...op, lastOpSection: false }
-            : op,
-        );
+    const operationsToSend = activeStyle.operations;
 
     setGenerateModalState("generating");
     setGeneratingCoupons(true);
@@ -934,9 +902,5 @@ export function useQrCodeGenerationFacade(): QrCodeGenerationFacade {
     confirmGenerateCoupons,
     isSelectionGenerated,
     handleDirectPrint,
-
-    zeroRateOperations,
-    includeZeroRateOps,
-    setIncludeZeroRateOps,
   };
 }
