@@ -99,7 +99,7 @@ function filterEntries(filters: CouponActionFilters) {
     const from = filters.scannedFrom || filters.scannedTo;
     const to = filters.scannedTo || filters.scannedFrom;
     entries.push({
-      label: "Scan date",
+      label: "Tenure",
       value: from === to ? from : `${from} - ${to}`,
     });
   }

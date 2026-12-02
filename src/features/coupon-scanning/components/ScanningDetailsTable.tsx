@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, FocusEvent } from "react";
 import { FileText, Printer } from "lucide-react";
 import { CsvExportButton } from "@/components/ui/csv-export-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { useCouponScanning } from "../hooks/useCouponScanning";
 import { CameraCaptureButton } from "./CameraCaptureButton";
 import { PhotoScanPreviews } from "./PhotoScanPreviews";
@@ -22,6 +23,8 @@ export function ScanningDetailsTable(props: Facade) {
     isScanning,
     rows,
     handleRemoveRow,
+    handleUnscanAll,
+    isUnscanningAll,
     totalQty,
     totalRecords,
     totalSam,
@@ -49,6 +52,7 @@ export function ScanningDetailsTable(props: Facade) {
   const isReadyToScan =
     isEmployeeCodeFilled && !!dated && isEmployeePresent === true;
   const scannerDisabled = isScanning || !isReadyToScan;
+  const hasFilledRows = rows.some((row) => row.barCode);
 
   const handleInputBlur = (e: FocusEvent<HTMLInputElement>) => {
     if (!isReadyToScan) return;
@@ -214,8 +218,25 @@ export function ScanningDetailsTable(props: Facade) {
           <thead>
             {/* Category label row */}
             <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              {/* Select all → unscan & remove every row at once */}
+              <th className="py-1 px-2 border-r border-slate-200 text-center">
+                <label
+                  className="inline-flex items-center gap-1 cursor-pointer text-[9px] uppercase tracking-wider text-[#ef4444]"
+                  title="Unscan & remove all rows"
+                >
+                  <Checkbox
+                    checked={isUnscanningAll}
+                    disabled={!hasFilledRows || isUnscanningAll || isScanning}
+                    onCheckedChange={(checked) => {
+                      if (checked) void handleUnscanAll();
+                    }}
+                    aria-label="Unscan and remove all rows"
+                  />
+                  All
+                </label>
+              </th>
               <th
-                colSpan={12}
+                colSpan={11}
                 className="py-1 px-3 border-r border-slate-200"
               ></th>
               <th

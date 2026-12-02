@@ -300,6 +300,13 @@ export function useCouponScanning() {
       raiseError("Please select a Work Order or enter a Coupon Code first!");
       return;
     }
+    // A Work Order scan must name its operation — otherwise every operation
+    // on the matched bundles would be scanned for this one employee. A
+    // Coupon Code already identifies a single coupon, so it's exempt.
+    if (!scanCouponCode.trim() && !opNo.trim()) {
+      raiseError("Please fill in Operation No before scanning.");
+      return;
+    }
 
     setIsScanning(true);
 
@@ -755,6 +762,23 @@ export function useCouponScanning() {
     };
   }, []);
 
+  // Rolls the employee's daily/monthly scan counters back after unscanning.
+  const subtractUnscanned = (count: number, price: number) => {
+    if (count <= 0) return;
+    setAlreadyDailyScan((prev) =>
+      String(Math.max(0, (parseInt(prev) || 0) - count)),
+    );
+    setAlreadyMonthlyScan((prev) =>
+      String(Math.max(0, (parseInt(prev) || 0) - count)),
+    );
+    setAlreadyDailyScanPrice((prev) =>
+      Math.max(0, (parseFloat(prev) || 0) - price).toFixed(2),
+    );
+    setAlreadyMonthlyScanPrice((prev) =>
+      Math.max(0, (parseFloat(prev) || 0) - price).toFixed(2),
+    );
+  };
+
   // Remove also undoes the scan in the DB when the row being removed was
   // already scanned — one button instead of separate Remove/Unscan actions.
   const handleRemoveRow = async (rowIndex: number) => {
@@ -774,19 +798,7 @@ export function useCouponScanning() {
           setScanError(result.error);
           return;
         }
-        setAlreadyDailyScan((prev) =>
-          String(Math.max(0, (parseInt(prev) || 0) - 1)),
-        );
-        setAlreadyMonthlyScan((prev) =>
-          String(Math.max(0, (parseInt(prev) || 0) - 1)),
-        );
-        const unscannedPrice = Number(row.rate) || 0;
-        setAlreadyDailyScanPrice((prev) =>
-          Math.max(0, (parseFloat(prev) || 0) - unscannedPrice).toFixed(2),
-        );
-        setAlreadyMonthlyScanPrice((prev) =>
-          Math.max(0, (parseFloat(prev) || 0) - unscannedPrice).toFixed(2),
-        );
+        subtractUnscanned(1, Number(row.rate) || 0);
       } catch (err) {
         console.error("Unscan error:", err);
         setScanError("An error occurred while unscanning the coupon.");
@@ -799,6 +811,72 @@ export function useCouponScanning() {
         .filter((r) => r.index !== rowIndex)
         .map((r, i) => ({ ...r, index: i + 1 })),
     );
+  };
+
+  // Select-all in the Remove column: unscans every scanned row and clears
+  // the table in one go — the bulk form of handleRemoveRow. Rows whose
+  // unscan fails stay (with the error shown) so nothing silently disappears
+  // while still scanned in the DB; codes still queued for the gun's batch
+  // flush stay too, since that flush will fill them in moments later.
+  const [isUnscanningAll, setIsUnscanningAll] = useState(false);
+  const UNSCAN_CONCURRENCY = 10;
+
+  const handleUnscanAll = async () => {
+    if (isUnscanningAll) return;
+    const filled = rows.filter((r) => r.barCode);
+    if (filled.length === 0) return;
+    const scanned = filled.filter((r) => r.scanned);
+    const prompt =
+      scanned.length > 0
+        ? `Unscan and remove all ${scanned.length} scanned coupon(s)?`
+        : `Remove all ${filled.length} row(s)?`;
+    if (!window.confirm(prompt)) return;
+
+    setIsUnscanningAll(true);
+    setScanError("");
+    const failed = new Map<string, string>();
+    let unscannedCount = 0;
+    let unscannedPrice = 0;
+    try {
+      for (let i = 0; i < scanned.length; i += UNSCAN_CONCURRENCY) {
+        const batch = scanned.slice(i, i + UNSCAN_CONCURRENCY);
+        const results = await Promise.allSettled(
+          batch.map((r) => couponScanningService.unscanCoupon(r.barCode, activeDepartment)),
+        );
+        results.forEach((res, j) => {
+          const row = batch[j];
+          if (res.status === "fulfilled" && res.value.ok) {
+            unscannedCount += 1;
+            unscannedPrice += Number(row.rate) || 0;
+          } else {
+            failed.set(
+              row.barCode,
+              res.status === "fulfilled" && !res.value.ok ? res.value.error : "Network error",
+            );
+          }
+        });
+      }
+    } finally {
+      subtractUnscanned(unscannedCount, unscannedPrice);
+      const queued = new Set(pendingCodesRef.current);
+      setRows((prev) => {
+        const kept = prev
+          .filter((r) => r.barCode && (failed.has(r.barCode) || queued.has(r.barCode)))
+          .map((r, i) => ({ ...r, index: i + 1 }));
+        const padding = Array.from(
+          { length: Math.max(0, EMPTY_ROW_COUNT - kept.length) },
+          (_, i) => makeEmptyRow(kept.length + i + 1),
+        );
+        return [...kept, ...padding];
+      });
+      if (failed.size > 0) {
+        const [firstCode, firstReason] = [...failed][0];
+        setScanError(
+          `${failed.size} coupon(s) could not be unscanned (e.g. ${firstCode}: ${firstReason}).`,
+        );
+      }
+      setIsUnscanningAll(false);
+    }
   };
 
   const handleSelectWorker = async (worker: Worker) => {
@@ -1025,6 +1103,8 @@ export function useCouponScanning() {
     photoPreviews,
     dismissPhotoPreview,
     handleRemoveRow,
+    handleUnscanAll,
+    isUnscanningAll,
     handleSelectWorker,
     handleEmployeeCodeKeyDown,
     handleBarcodeKeyDown,

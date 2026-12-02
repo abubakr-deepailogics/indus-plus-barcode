@@ -143,9 +143,25 @@ export function WagesPage() {
         setBatches(res.wages);
       }
       setLoading(false);
+      return res.ok ? res.wages : [];
     },
     [title, from, to, department],
   );
+
+  // Shows a wage's own tenure in the From/To fields.
+  const fillTenureFrom = (batch: WagesBatch) => {
+    if (batch.FromDate) setFrom(batch.FromDate.slice(0, 10));
+    if (batch.ToDate) setTo(batch.ToDate.slice(0, 10));
+  };
+
+  // Searching by title looks across every tenure (the default current-cycle
+  // From/To would hide older wages), then shows the found wage's tenure in
+  // From/To. Several matches → the tenure fills once one is picked below.
+  const searchByTitle = async (searchTitle: string) => {
+    if (!searchTitle.trim()) return runSearch({ title: searchTitle });
+    const wages = await runSearch({ title: searchTitle, from: "", to: "" });
+    if (wages.length === 1) fillTenureFrom(wages[0]);
+  };
 
   // The picker only applies to a filtered search that's still ambiguous
   // (more than one match). An unfiltered "show everything" search, or a
@@ -222,14 +238,16 @@ export function WagesPage() {
               onChange={setTitle}
               onSelect={(picked) => {
                 setTitle(picked);
-                void runSearch();
+                void searchByTitle(picked);
               }}
               fetchSuggestions={(query) => fetchWageTitleSuggestions(query, department)}
               renderSuggestion={(t) => <span>{t}</span>}
               getSuggestionValue={(t) => t}
               minChars={0}
               placeholder="Search by title…"
-              onKeyDown={(e) => e.key === "Enter" && runSearch()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void searchByTitle(e.currentTarget.value);
+              }}
               inputClassName="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
             />
           </div>
@@ -339,7 +357,10 @@ export function WagesPage() {
                 <button
                   key={batch.WageId}
                   type="button"
-                  onClick={() => setSelectedWageId(batch.WageId)}
+                  onClick={() => {
+                    setSelectedWageId(batch.WageId);
+                    fillTenureFrom(batch);
+                  }}
                   className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3.5 text-left transition-colors hover:border-emerald-300 hover:bg-emerald-50/30"
                 >
                   <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">

@@ -616,7 +616,10 @@ export function InformationPanel(props: Facade) {
               <span
                 className={`font-bold text-[10px] uppercase transition-colors ${!workOrder.trim() ? "text-slate-400" : "text-slate-500"}`}
               >
-                Operation No
+                Operation No{" "}
+                {!scanCouponCode.trim() && (
+                  <span className="text-red-500">*</span>
+                )}
               </span>
               <Autocomplete<OperationSuggestion>
                 value={opNo}

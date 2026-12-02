@@ -1319,7 +1319,7 @@ export default function CouponTracingPage() {
                     />
                   </label>
 
-                  {/* Same Tenure picker as Reports; matches on scan date. */}
+                  {/* Same Tenure picker as Reports; scanned coupons match on scan date, unscanned ones on generation date. */}
                   <div className="space-y-1.5 sm:col-span-2">
                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                       Tenure / Scan Date
