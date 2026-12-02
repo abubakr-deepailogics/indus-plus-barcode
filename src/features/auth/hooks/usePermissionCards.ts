@@ -51,8 +51,17 @@ export function usePermissionCards(enabled: boolean) {
       } else {
         await updatePermissionCardRequest(id, input);
         // Reflect the saved state immediately (no flicker back to the old
-        // value while the resync below is in flight).
-        setCards((prev) => prev.map((c) => (c.id === id ? { ...c, ...input } : c)));
+        // value while the resync below is in flight). A user holds one card
+        // at most, so this card's members leave every other card (as the
+        // server does).
+        const members = new Set(input.userIds);
+        setCards((prev) =>
+          prev.map((c) =>
+            c.id === id
+              ? { ...c, ...input }
+              : { ...c, userIds: c.userIds.filter((userId) => !members.has(userId)) },
+          ),
+        );
       }
       reload();
     },

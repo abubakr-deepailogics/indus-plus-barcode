@@ -1,9 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import {
   AlertCircle,
-  Check,
   ChevronRight,
   IdCard,
   Loader2,
@@ -31,12 +29,13 @@ import type { ManagedUser, PermissionCard } from "@/features/auth/types";
 const MAX_AVATARS = 4;
 
 /**
- * The card list, opened from a user's Permissions button. Each card can be
- * assigned to / removed from that user in one click; clicking the card
- * itself opens it (details, permissions, all members) in the editor.
+ * Every permission card, opened from Manage Users' "Permission cards"
+ * button. Clicking a card opens it (details, permissions, members) in the
+ * editor; "Create card" opens a blank one. Assigning cards to a user is done
+ * from that user's Permissions dropdown (UserCardMenu).
  */
 export function PermissionCardsDialog({
-  user,
+  open,
   cards,
   users,
   loading,
@@ -44,11 +43,9 @@ export function PermissionCardsDialog({
   onRetry,
   onOpenCard,
   onCreate,
-  onToggleMember,
   onClose,
 }: {
-  /** The user whose Permissions button opened this; null = closed. */
-  user: ManagedUser | null;
+  open: boolean;
   cards: PermissionCard[];
   users: ManagedUser[];
   loading: boolean;
@@ -56,34 +53,12 @@ export function PermissionCardsDialog({
   onRetry: () => void;
   onOpenCard: (card: PermissionCard) => void;
   onCreate: () => void;
-  onToggleMember: (
-    card: PermissionCard,
-    user: ManagedUser,
-    assign: boolean,
-  ) => Promise<void>;
   onClose: () => void;
 }) {
-  const [busyCardId, setBusyCardId] = useState<number | null>(null);
-  const [toggleError, setToggleError] = useState<string | null>(null);
   const usersById = new Map(users.map((u) => [u.id, u]));
 
-  async function toggle(card: PermissionCard, assign: boolean) {
-    if (!user || busyCardId !== null) return;
-    setBusyCardId(card.id);
-    setToggleError(null);
-    try {
-      await onToggleMember(card, user, assign);
-    } catch (err) {
-      setToggleError(
-        err instanceof Error ? err.message : "Could not update the card.",
-      );
-    } finally {
-      setBusyCardId(null);
-    }
-  }
-
   return (
-    <Dialog open={!!user} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         data-client-brand
         showCloseButton={false}
@@ -103,11 +78,7 @@ export function PermissionCardsDialog({
                   Permission cards
                 </DialogTitle>
                 <DialogDescription className="mt-0.5 truncate text-xs text-slate-500">
-                  Assign cards to{" "}
-                  <strong className="font-semibold text-slate-700">
-                    {user?.displayName || user?.email}
-                  </strong>
-                  , or open a card to edit it.
+                  Open a card to edit it, or create a new one.
                 </DialogDescription>
               </div>
             </div>
@@ -125,15 +96,6 @@ export function PermissionCardsDialog({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 px-5 py-5 sm:px-7">
-          {toggleError && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-800"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <p>{toggleError}</p>
-            </div>
-          )}
           {loading && cards.length === 0 ? (
             <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-3 text-sm text-slate-500">
               <Loader2 className="size-6 animate-spin text-indigo-600" />
@@ -189,11 +151,7 @@ export function PermissionCardsDialog({
                   members={card.userIds.flatMap(
                     (id) => usersById.get(id) ?? [],
                   )}
-                  assigned={!!user && card.userIds.includes(user.id)}
-                  busy={busyCardId === card.id}
-                  toggleDisabled={busyCardId !== null}
                   onOpen={() => onOpenCard(card)}
-                  onToggle={(assign) => toggle(card, assign)}
                 />
               ))}
             </div>
@@ -219,19 +177,11 @@ export function PermissionCardsDialog({
 function CardTile({
   card,
   members,
-  assigned,
-  busy,
-  toggleDisabled,
   onOpen,
-  onToggle,
 }: {
   card: PermissionCard;
   members: ManagedUser[];
-  assigned: boolean;
-  busy: boolean;
-  toggleDisabled: boolean;
   onOpen: () => void;
-  onToggle: (assign: boolean) => void;
 }) {
   const departments = PERMISSION_DEPARTMENTS.map(({ id, label }) => ({
     label,
@@ -239,15 +189,8 @@ function CardTile({
   })).filter((d) => d.count > 0);
 
   return (
-    // The whole tile opens the card via a full-size button underneath; the
-    // assign toggle sits above it, so no button is nested in another.
-    <div
-      className={`group relative flex min-h-[184px] flex-col rounded-xl border bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
-        assigned
-          ? "border-indigo-300 ring-1 ring-indigo-100"
-          : "border-slate-200 hover:border-indigo-200"
-      }`}
-    >
+    // The whole tile opens the card via a full-size button underneath.
+    <div className="group relative flex min-h-[184px] flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md">
       <button
         type="button"
         onClick={onOpen}
@@ -314,25 +257,6 @@ function CardTile({
             </>
           )}
         </span>
-        <button
-          type="button"
-          disabled={toggleDisabled}
-          onClick={() => onToggle(!assigned)}
-          className={`relative z-10 inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-            assigned
-              ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-              : "border-slate-200 bg-white text-slate-700 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-          }`}
-        >
-          {busy ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : assigned ? (
-            <Check className="size-3.5" />
-          ) : (
-            <Plus className="size-3.5" />
-          )}
-          {assigned ? "Assigned" : "Assign"}
-        </button>
       </div>
     </div>
   );
