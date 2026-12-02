@@ -222,12 +222,16 @@ function Pipeline({ data }: { data: DashboardInsights }) {
   </article>;
 }
 
+/** Share of a work order's coupons that are scanned, clamped to 0–100. */
+function scanPercent(scanned: number, total: number): number {
+  return total > 0 ? Math.min(100, Math.max(0, (scanned / total) * 100)) : 0;
+}
+
 function Backlog({ items, title = "Work-order scan output", description = "Selected-tenure scans / total coupons by work order." }: { items: WorkOrderInsight[]; title?: string; description?: string }) {
-  const max = Math.max(1, ...items.map((item) => item.scannedCoupons));
   return <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-[#211f20]">{title}</h2><p className="mt-1 text-xs text-slate-500">{description}</p></div><ClipboardList className="h-5 w-5 text-[#b11016]" /></div>
     <div className="mt-5 space-y-4">
-      {items.slice(0, 5).map((item) => <div key={`${item.department}-${item.workOrder}`}><div className="mb-1.5 flex items-center justify-between gap-3 text-xs"><span className="font-semibold text-[#211f20]">{item.workOrder}</span><span className="text-slate-500">{number.format(item.scannedCoupons)} / {number.format(item.generatedCoupons)} scanned</span></div><div className="h-2 overflow-hidden rounded-full bg-[#fff1f2]"><div className="h-full rounded-full bg-[#b11016]" style={{ width: `${(item.scannedCoupons / max) * 100}%` }} /></div></div>)}
+      {items.slice(0, 5).map((item) => <div key={`${item.department}-${item.workOrder}`}><div className="mb-1.5 flex items-center justify-between gap-3 text-xs"><span className="font-semibold text-[#211f20]">{item.workOrder}</span><span className="text-slate-500">{number.format(item.scannedCoupons)} / {number.format(item.generatedCoupons)} scanned</span></div><div className="h-2 overflow-hidden rounded-full bg-[#fff1f2]"><div className="h-full rounded-full bg-[#b11016]" style={{ width: `${scanPercent(item.scannedCoupons, item.generatedCoupons)}%` }} /></div></div>)}
       {items.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No work orders have scanned coupons yet.</p>}
     </div>
   </article>;
