@@ -1,20 +1,27 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "@/features/auth/context/auth-context";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { WorkOrderProvider } from "@/lib/work-order-context";
 import { DepartmentProvider } from "@/lib/department-context";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+// Self-hosted (variable fonts from google/fonts, OFL; licenses beside them) so
+// the build never fetches from Google: Google sometimes serves /l/font?kit=
+// URLs that Turbopack's next/font/google fails on (vercel/next.js#99114), and
+// the factory server's build shouldn't depend on internet access anyway.
+const plusJakartaSans = localFont({
+  src: "../assets/fonts/PlusJakartaSans-Variable.ttf",
   variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+  weight: "200 800",
+  display: "swap",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "../assets/fonts/GeistMono-Variable.ttf",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
