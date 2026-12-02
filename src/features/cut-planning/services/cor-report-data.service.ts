@@ -4,7 +4,7 @@ import { assignSerialRanges, type CorReportBundleRow, type CorReportMeta } from 
 
 // Same bundle source as /api/open-order's Cut Report branch: generated
 // bundles (dbo.SewingCutReport joined to dbo.BundleGeneration, active rows
-// only) when any exist, otherwise indusPlus's cut-detail view — plus Cut Planning's per-Cut Marker plies and indusPlus's cut-detail view
+// only) when any exist, otherwise indusPlus's cut-detail view — plus Cut Planning's per-Cut Marker No and indusPlus's cut-detail view
 // for header fields (Sale Order No, Wash, Order Qty) that Cut Report itself
 // doesn't carry on the generated-bundle row.
 export async function fetchCorReportData(
@@ -32,8 +32,8 @@ export async function fetchCorReportData(
     getCutPlanning(workOrder),
     getPool("indusPlus"),
   ]);
-  const markerPliesByCutNo = new Map(
-    planning.plans.map((plan) => [String(plan.cutNo ?? "").trim().toLowerCase(), plan.markerPlies]),
+  const markerNoByCutNo = new Map(
+    planning.plans.map((plan) => [String(plan.cutNo ?? "").trim().toLowerCase(), String(plan.markerNo ?? "").trim()]),
   );
 
   // With generated bundles, the ERP cut-detail view only supplies header
@@ -70,7 +70,7 @@ export async function fetchCorReportData(
     color: String(row.Color ?? ""),
     shade: String(row.Shade ?? ""),
     shrinkage: String(row.Shrinkage ?? ""),
-    markerPlies: markerPliesByCutNo.get(String(row.Cut ?? "").trim().toLowerCase()) ?? null,
+    markerNo: markerNoByCutNo.get(String(row.Cut ?? "").trim().toLowerCase()) ?? "",
     bundleQty: Number(row.Bundle_Qty ?? 0),
   })));
 

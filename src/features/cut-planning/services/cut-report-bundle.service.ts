@@ -313,6 +313,93 @@ export async function approveGeneratedCut(
   }
 }
 
+// Reverses approval for one bundle (reportRowId) or every approved bundle of a
+// Cut (cutNo). Refused while any of those bundles has active sewing coupons —
+// delete the coupons first. Unapproving a work order's last approved bundle
+// switches its Coupon Generation source back to indusPlus (hasApprovedBundles).
+export async function unapproveGeneratedBundles(
+  workOrderInput: string,
+  target: { reportRowId: number } | { cutNo: string },
+): Promise<{ cutNo: string; unapprovedCount: number }> {
+  const workOrder = workOrderInput.trim();
+  if (!workOrder) throw new Error("Work Order is required.");
+  const cutNo = "cutNo" in target ? target.cutNo.trim() : "";
+  const reportRowId = "reportRowId" in target ? target.reportRowId : 0;
+  if ("cutNo" in target && !cutNo) throw new Error("A Cut no. is required.");
+  if ("reportRowId" in target && (!Number.isSafeInteger(reportRowId) || reportRowId <= 0)) {
+    throw new Error("A valid Cut Report row is required.");
+  }
+
+  const pool = await getPool("pitSystem");
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    // Same Cut matching as approveGeneratedCut (trimmed, case-insensitive).
+    // Locks are held to commit so a coupon run can't slip in after the check.
+    const bundlesResult = await new sql.Request(transaction)
+      .input("workOrder", sql.NVarChar, workOrder)
+      .input("reportRowId", sql.BigInt, reportRowId)
+      .input("cutNo", sql.NVarChar, cutNo.toLocaleLowerCase())
+      .query(`
+        SELECT report.RowId, report.BundleId, report.CutNo,
+          COALESCE(coupons.CouponCount, 0) AS CouponCount
+        FROM dbo.SewingCutReport AS report WITH (UPDLOCK, HOLDLOCK)
+        OUTER APPLY (
+          SELECT COUNT_BIG(*) AS CouponCount
+          FROM dbo.QrCode_Coupon AS coupon WITH (UPDLOCK, HOLDLOCK)
+          WHERE coupon.WorkOrder = report.WorkOrder
+            AND coupon.BundleNo = report.BundleId
+            AND coupon.Department = 'sewing'
+            AND coupon.IsDeleted = 0
+        ) AS coupons
+        WHERE report.WorkOrder = @workOrder
+          AND report.IsDeleted = 0
+          AND report.IsApproved = 1
+          AND (${"cutNo" in target ? "LOWER(LTRIM(RTRIM(report.CutNo))) = @cutNo" : "report.RowId = @reportRowId"})
+      `);
+    const bundles = bundlesResult.recordset as Array<{
+      RowId: number;
+      BundleId: string;
+      CutNo: string | null;
+      CouponCount: number;
+    }>;
+    if (bundles.length === 0) {
+      throw new Error(
+        "cutNo" in target
+          ? `No approved bundles were found for Cut ${cutNo}.`
+          : "This bundle is not approved, or it was not found.",
+      );
+    }
+    const blocked = bundles.filter((bundle) => Number(bundle.CouponCount) > 0);
+    if (blocked.length > 0) {
+      const ids = blocked.map((bundle) => bundle.BundleId);
+      throw new Error(
+        `Coupons have been generated for ${ids.length === 1 ? "bundle" : "bundles"} ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? ` (+${ids.length - 10} more)` : ""}. Delete the coupons first, then unapprove.`,
+      );
+    }
+
+    const updateResult = await new sql.Request(transaction)
+      .input("rowIds", sql.NVarChar(sql.MAX), JSON.stringify(bundles.map((bundle) => bundle.RowId)))
+      .query(`
+        UPDATE report
+        SET IsApproved = 0, ApprovedAt = NULL, ApprovedBy = NULL
+        FROM dbo.SewingCutReport AS report
+        INNER JOIN OPENJSON(@rowIds) WITH (RowId BIGINT '$') AS selected
+          ON selected.RowId = report.RowId
+        WHERE report.IsDeleted = 0 AND report.IsApproved = 1;
+      `);
+    if ((updateResult.rowsAffected[0] ?? 0) !== bundles.length) {
+      throw new Error("One or more bundles changed before unapproving. Refresh Cut Report and try again.");
+    }
+
+    await transaction.commit();
+    return { cutNo: String(bundles[0].CutNo ?? cutNo), unapprovedCount: bundles.length };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
 // Coupon Generation's sewing data source switch: once any active bundle of the
 // work order is approved in Cut Report, Cut Report is the source; until then
 // the work order's bundles come from indusPlus.
