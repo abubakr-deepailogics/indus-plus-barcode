@@ -310,6 +310,7 @@ async function priceCoupons<
 interface PricedCoupon {
   CouponCode: string;
   WorkOrder: string;
+  WageId?: number | null;
   Qty: unknown;
   Rate: unknown;
   Incentive: unknown;
@@ -325,7 +326,7 @@ interface WorkOrderPayments {
 async function fetchWorkOrderPayments(
   workOrders: string[],
   department: CouponDepartment,
-  alreadyPriced: PricedCoupon[],
+  rangeCoupons: PricedCoupon[],
 ): Promise<Map<string, WorkOrderPayments>> {
   const result = new Map<string, WorkOrderPayments>();
   if (workOrders.length === 0) return result;
@@ -366,43 +367,21 @@ async function fetchWorkOrderPayments(
     }
   };
 
-  const fetchPending = async () => {
-    const unpaid: RawCouponRow[] = [];
-    for (const batch of batches) {
-      const req = pool.request().input("department", sql.NVarChar, department);
-      const inClause = buildInClause(req, "wo", batch);
-      const res = await req.query(`
-        SELECT CouponCode, WorkOrder, BundleNo, OpNo, EmployeeCode, ScannedAt
-        FROM dbo.QrCode_Coupon
-        WHERE IsScanned = 1 AND IsDeleted = 0 AND WageId IS NULL
-          AND Department = @department AND WorkOrder IN (${inClause})
-      `);
-      unpaid.push(...(res.recordset as RawCouponRow[]));
-    }
-    if (unpaid.length === 0) return;
+  // Current = the report's own coupons (already scoped to the selected date
+  // range) that are not in any wage yet. Paid coupons are counted once, in
+  // Previous Paid, so the two never overlap.
+  for (const row of rangeCoupons) {
+    if (row.WageId != null) continue;
+    // Unpriced coupons (no qty or rate found) carry no money — same rule as
+    // Value = null in the rest of the report.
+    if (row.Qty == null || row.Rate == null) continue;
+    const qty = Number(row.Qty) || 0;
+    const e = entry(row.WorkOrder);
+    e.pendingClaim += qty * (Number(row.Rate) || 0);
+    e.pendingOpInc += qty * (Number(row.Incentive) || 0);
+  }
 
-    const known = new Map(alreadyPriced.map((row) => [row.CouponCode, row]));
-    const toPrice = unpaid.filter((row) => !known.has(row.CouponCode));
-    const newlyPriced =
-      toPrice.length > 0
-        ? (await priceCoupons(toPrice, department)).priced
-        : [];
-    const pending: PricedCoupon[] = [
-      ...unpaid.flatMap((row) => known.get(row.CouponCode) ?? []),
-      ...newlyPriced,
-    ];
-    for (const row of pending) {
-      // Unpriced coupons (no qty or rate found) carry no money — same rule
-      // as Value = null in the rest of the report.
-      if (row.Qty == null || row.Rate == null) continue;
-      const qty = Number(row.Qty) || 0;
-      const e = entry(row.WorkOrder);
-      e.pendingClaim += qty * (Number(row.Rate) || 0);
-      e.pendingOpInc += qty * (Number(row.Incentive) || 0);
-    }
-  };
-
-  await Promise.all([fetchPaid(), fetchPending()]);
+  await fetchPaid();
   return result;
 }
 

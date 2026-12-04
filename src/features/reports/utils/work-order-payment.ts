@@ -1,16 +1,17 @@
 // Order-Wise-style payment columns for one Work Order row of the Reports
 // dashboard's Work Order tab. Same formulas as buildOrderWiseReport in
-// finance-report.service.ts, using the Style Bulletin header totals, but
-// split by the selected date range instead of by pay cycle. Kept as a plain function so the
-// arithmetic is unit-testable in isolation.
+// finance-report.service.ts, using the Style Bulletin header totals: Previous
+// Paid comes from the wage ledger, Current is the unpaid scans within the
+// selected date range. Kept as a plain function so the arithmetic is
+// unit-testable in isolation.
 
 export interface WorkOrderPaymentInput {
   pieceRate: number | null; // per-garment Total Rate (Style Bulletin, all ops)
   samPerPiece: number | null; // per-garment Total SAM (Style Bulletin, all ops)
   plan: number | null; // (pieceRate + incentive) * orderQty
-  previousPaid: number; // sum(qty * rate) before the range
-  currentClaim: number; // sum(qty * rate) within the range
-  opInc: number; // sum(qty * incentive) before + within the range
+  previousPaid: number; // sum(qty * rate) already paid in wages
+  currentClaim: number; // sum(qty * rate) of unpaid scans within the range
+  opInc: number; // sum(qty * incentive) over the same paid + unpaid coupons
 }
 
 export interface WorkOrderPayment {

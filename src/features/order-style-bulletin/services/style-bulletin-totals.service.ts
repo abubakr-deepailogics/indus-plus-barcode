@@ -11,10 +11,11 @@ import {
 //   - totalSam / totalRate / totalIncentive: sum over EVERY operation row of
 //     the live indusPlus style bulletin for the work order + department.
 //     Total SAM is the page's "Excl 0" figure (zero-rate ops add no SAM).
-//   - orderQty: the page's "Order Qty" — for a sewing work order with
-//     generated (Cut Report) bundles, the sum of those active bundles' qty;
-//     otherwise the ERP cut detail's [Order Qty After % Add], falling back
-//     to the sum of its [Bundle Qty] when that is empty.
+//   - orderQty: when the work order's source is Cut Planning (a sewing work
+//     order with at least one active, approved Cut Report bundle), the sum
+//     of those approved bundles' qty; otherwise (source Indus Plus) the ERP
+//     cut detail's [Order Qty After % Add], falling back to the sum of its
+//     [Bundle Qty] when that is empty.
 
 export interface StyleBulletinTotals {
   orderQty: number | null;
@@ -80,10 +81,13 @@ async function fetchBulletinSums(
   return map;
 }
 
-// Sum of the active generated (Cut Report) bundles per sewing work order —
-// approved or not, same rows the Style Bulletin page reads. Tolerates
-// pre-migration schemas without the soft-delete columns, like the route.
-async function fetchGeneratedBundleQty(
+// Sum of the active, APPROVED generated (Cut Report) bundles per sewing work
+// order — the same rows GET /api/open-order serves with approved_only=1, so
+// a work order counts as Cut Planning-sourced only once it has an approved
+// bundle (otherwise it falls back to indusPlus). Tolerates pre-migration
+// schemas like the route: without the soft-delete columns every bundle is
+// active, without IsApproved (migration 056) every bundle is approved.
+async function fetchApprovedBundleQty(
   workOrders: string[],
 ): Promise<Map<string, number>> {
   const map = new Map<string, number>();
@@ -92,12 +96,16 @@ async function fetchGeneratedBundleQty(
     await pool.request().query(`
       SELECT
         CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'IsDeleted') IS NULL THEN 0 ELSE 1 END AS HasReportSoftDelete,
-        CASE WHEN COL_LENGTH('dbo.BundleGeneration', 'IsDeleted') IS NULL THEN 0 ELSE 1 END AS HasGenerationSoftDelete
+        CASE WHEN COL_LENGTH('dbo.BundleGeneration', 'IsDeleted') IS NULL THEN 0 ELSE 1 END AS HasGenerationSoftDelete,
+        CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'IsApproved') IS NULL THEN 0 ELSE 1 END AS HasReportApproval
     `)
-  ).recordset[0] as { HasReportSoftDelete?: number; HasGenerationSoftDelete?: number } | undefined;
+  ).recordset[0] as
+    | { HasReportSoftDelete?: number; HasGenerationSoftDelete?: number; HasReportApproval?: number }
+    | undefined;
   const activeWhere = [
     Number(schema?.HasReportSoftDelete) === 1 ? "AND report.IsDeleted = 0" : "",
     Number(schema?.HasGenerationSoftDelete) === 1 ? "AND generation.IsDeleted = 0" : "",
+    Number(schema?.HasReportApproval) === 1 ? "AND report.IsApproved = 1" : "",
   ].join(" ");
 
   for (const batch of chunk(workOrders, IN_LIST_CHUNK_SIZE)) {
@@ -158,7 +166,7 @@ export async function fetchStyleBulletinTotalsByWorkOrder(
   const [bulletin, generatedQty] = await Promise.all([
     fetchBulletinSums(unique, department),
     department === "sewing"
-      ? fetchGeneratedBundleQty(unique)
+      ? fetchApprovedBundleQty(unique)
       : Promise.resolve(new Map<string, number>()),
   ]);
   const needErp = unique.filter((wo) => !generatedQty.has(wo));

@@ -90,6 +90,11 @@ export function useCouponScanning() {
   const [errorMessage, setErrorMessage] = useState("");
 
   const [rows, setRows] = useState<ScanningRow[]>(makeEmptyRows);
+  // Rows ticked for "Unscan Selected", keyed by coupon code (row indexes
+  // renumber on removal).
+  const [selectedCodes, setSelectedCodes] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   // Whether the current Employee Code was present (per HRMS attendance) on
   // the current Dated value. null = not yet checked for this exact
@@ -488,6 +493,7 @@ export function useCouponScanning() {
 
     // Clear Table (reset to empty rows)
     setRows(makeEmptyRows());
+    setSelectedCodes(new Set());
   };
 
   // Cmd/Ctrl+N clears the form
@@ -779,60 +785,42 @@ export function useCouponScanning() {
     );
   };
 
-  // Remove also undoes the scan in the DB when the row being removed was
-  // already scanned — one button instead of separate Remove/Unscan actions.
-  const handleRemoveRow = async (rowIndex: number) => {
-    const row = rows.find((r) => r.index === rowIndex);
+  // Only filled rows can be selected; a code that has left the table no
+  // longer counts as selected.
+  const filledCodes = new Set(rows.map((r) => r.barCode).filter(Boolean));
+  const selectedCount = [...selectedCodes].filter((c) => filledCodes.has(c))
+    .length;
 
-    if (row?.scanned && row.barCode) {
-      if (
-        !window.confirm(
-          `Coupon ${row.barCode} is already scanned. Remove and unscan it?`,
-        )
-      ) {
-        return;
-      }
-      try {
-        const result = await couponScanningService.unscanCoupon(row.barCode, activeDepartment);
-        if (!result.ok) {
-          setScanError(result.error);
-          return;
-        }
-        subtractUnscanned(1, Number(row.rate) || 0);
-      } catch (err) {
-        console.error("Unscan error:", err);
-        setScanError("An error occurred while unscanning the coupon.");
-        return;
-      }
-    }
-
-    setRows((prev) =>
-      prev
-        .filter((r) => r.index !== rowIndex)
-        .map((r, i) => ({ ...r, index: i + 1 })),
-    );
+  const toggleRowSelected = (code: string, selected: boolean) => {
+    if (!code) return;
+    setSelectedCodes((prev) => {
+      const next = new Set(prev);
+      if (selected) next.add(code);
+      else next.delete(code);
+      return next;
+    });
   };
 
-  // Select-all in the Remove column: unscans every scanned row and clears
-  // the table in one go — the bulk form of handleRemoveRow. Rows whose
-  // unscan fails stay (with the error shown) so nothing silently disappears
-  // while still scanned in the DB; codes still queued for the gun's batch
-  // flush stay too, since that flush will fill them in moments later.
-  const [isUnscanningAll, setIsUnscanningAll] = useState(false);
+  // Unscans the given rows (scanned ones in the DB first) and removes them
+  // from the table. Rows whose unscan fails stay (with the error shown) so
+  // nothing silently disappears while still scanned in the DB; codes still
+  // queued for the gun's batch flush stay too, since that flush will fill
+  // them in moments later. Shared by "All" and "Unscan Selected".
+  const [isUnscanning, setIsUnscanning] = useState(false);
   const UNSCAN_CONCURRENCY = 10;
 
-  const handleUnscanAll = async () => {
-    if (isUnscanningAll) return;
-    const filled = rows.filter((r) => r.barCode);
+  const unscanAndRemoveRows = async (
+    targets: ScanningRow[],
+    describe: (scannedCount: number, rowCount: number) => string,
+  ) => {
+    if (isUnscanning) return;
+    const filled = targets.filter((r) => r.barCode);
     if (filled.length === 0) return;
     const scanned = filled.filter((r) => r.scanned);
-    const prompt =
-      scanned.length > 0
-        ? `Unscan and remove all ${scanned.length} scanned coupon(s)?`
-        : `Remove all ${filled.length} row(s)?`;
-    if (!window.confirm(prompt)) return;
+    if (!window.confirm(describe(scanned.length, filled.length))) return;
 
-    setIsUnscanningAll(true);
+    const targetCodes = new Set(filled.map((r) => r.barCode));
+    setIsUnscanning(true);
     setScanError("");
     const failed = new Map<string, string>();
     let unscannedCount = 0;
@@ -861,7 +849,13 @@ export function useCouponScanning() {
       const queued = new Set(pendingCodesRef.current);
       setRows((prev) => {
         const kept = prev
-          .filter((r) => r.barCode && (failed.has(r.barCode) || queued.has(r.barCode)))
+          .filter(
+            (r) =>
+              r.barCode &&
+              (!targetCodes.has(r.barCode) ||
+                failed.has(r.barCode) ||
+                queued.has(r.barCode)),
+          )
           .map((r, i) => ({ ...r, index: i + 1 }));
         const padding = Array.from(
           { length: Math.max(0, EMPTY_ROW_COUNT - kept.length) },
@@ -869,15 +863,42 @@ export function useCouponScanning() {
         );
         return [...kept, ...padding];
       });
+      // Removed rows drop out of the selection; failed ones stay selected so
+      // a retry is one click.
+      setSelectedCodes((prev) => {
+        const next = new Set<string>();
+        for (const code of prev) {
+          if (!targetCodes.has(code) || failed.has(code)) next.add(code);
+        }
+        return next;
+      });
       if (failed.size > 0) {
         const [firstCode, firstReason] = [...failed][0];
         setScanError(
           `${failed.size} coupon(s) could not be unscanned (e.g. ${firstCode}: ${firstReason}).`,
         );
       }
-      setIsUnscanningAll(false);
+      setIsUnscanning(false);
     }
   };
+
+  // Header "All" checkbox: unscan & remove every row.
+  const handleUnscanAll = () =>
+    unscanAndRemoveRows(rows, (scannedCount, rowCount) =>
+      scannedCount > 0
+        ? `Unscan and remove all ${scannedCount} scanned coupon(s)?`
+        : `Remove all ${rowCount} row(s)?`,
+    );
+
+  // "Unscan Selected" button: only the ticked rows.
+  const handleUnscanSelected = () =>
+    unscanAndRemoveRows(
+      rows.filter((r) => r.barCode && selectedCodes.has(r.barCode)),
+      (scannedCount, rowCount) =>
+        scannedCount > 0
+          ? `Unscan and remove ${scannedCount} selected scanned coupon(s)?`
+          : `Remove ${rowCount} selected row(s)?`,
+    );
 
   const handleSelectWorker = async (worker: Worker) => {
     const empCode = String(worker.EmployeeID);
@@ -1102,9 +1123,12 @@ export function useCouponScanning() {
     photosPending,
     photoPreviews,
     dismissPhotoPreview,
-    handleRemoveRow,
+    selectedCodes,
+    selectedCount,
+    toggleRowSelected,
+    handleUnscanSelected,
     handleUnscanAll,
-    isUnscanningAll,
+    isUnscanning,
     handleSelectWorker,
     handleEmployeeCodeKeyDown,
     handleBarcodeKeyDown,

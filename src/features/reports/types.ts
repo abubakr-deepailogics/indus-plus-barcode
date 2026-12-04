@@ -77,17 +77,14 @@ export interface WorkOrderReportItem {
   incentive: number | null; // same, for incentive (UD_Commission)
   plan: number | null; // (pieceRate + incentive) * orderQty (the displayed Qty column); null when any is missing
   // ── Order-Wise-style payment columns ──────────────────────────────────
-  // Same meaning as OrderWiseReportRow's columns, but on THIS report's
-  // basis: the selected date range instead of a pay cycle (rates are the
-  // same overall bulletin totals as Order Wise).
   samPerPiece: number | null; // "Total SAM": the Style Bulletin page's Total SAM — "Excl 0" figure — SMV summed over every operation of the WO in the department whose piece rate isn't 0
-  previousPaid: number; // sum(qty * rate) for this WO's coupons scanned BEFORE the range's `from` (all earlier scans, not just one cycle); 0 when the range has no `from` or outside Work Order mode
-  currentClaim: number; // sum(qty * rate) for this WO's coupons scanned within the range
+  previousPaid: number; // sum(Qty * Rate) of this WO's rows in the wage ledger (EmployeeWageRows) — everything already paid, any date
+  currentClaim: number; // sum(qty * rate) for this WO's coupons scanned within the selected date range and not yet in any wage
   totalClaim: number; // previousPaid + currentClaim
-  opInc: number; // sum(qty * incentive) across the same scans as totalClaim (before + within the range)
-  total: number; // totalClaim + opInc — everything earned on this WO to date
+  opInc: number; // incentive of the paid wage rows + the unpaid in-range coupons (same coupons as totalClaim)
+  total: number; // totalClaim + opInc
   balance: number | null; // plan - total; null when plan is null
-  qtyProduced: number | null; // round(currentClaim / pieceRate) — complete garments' worth of the range's claim; null when pieceRate is missing/0
+  qtyProduced: number | null; // round(currentClaim / pieceRate) — complete garments' worth of the current claim; null when pieceRate is missing/0
   minutesProduced: number | null; // round(samPerPiece * currentClaim / pieceRate); null when either is missing
 }
 
