@@ -104,22 +104,40 @@ interface RawScanRow {
   OpNo: string;
   EmployeeCode: string;
   ScannedAt: string;
+  CutNo: string | null;
+  IsCurrentCycle: number;
 }
 
-async function fetchScansInRange(fromDate: Date, toDate: Date, department: Department) {
+// `currentCycleStart` only matters to callers that split scans into
+// previous/current cycle (Order Wise). The split is done in SQL, against the
+// stored ScannedAt as-is: mssql reads DATETIME as UTC by default, so
+// comparing `new Date(ScannedAt)` with a local-midnight Date in JS shifts the
+// cycle boundary by the server's UTC offset and misfiles late-evening scans
+// from the 23rd into the new cycle.
+async function fetchScansInRange(
+  fromDate: Date,
+  toDate: Date,
+  department: Department,
+  currentCycleStart: Date = fromDate,
+) {
   const pool = await getPool("pitSystem");
   const result = await pool
     .request()
     .input("from", sql.Date, format(fromDate, "yyyy-MM-dd"))
     .input("to", sql.Date, format(toDate, "yyyy-MM-dd"))
+    .input("currentStart", sql.Date, format(currentCycleStart, "yyyy-MM-dd"))
     .input("department", sql.NVarChar, department).query(`
-      SELECT CouponCode, WorkOrder, BundleNo, OpNo, EmployeeCode, ScannedAt
+      SELECT CouponCode, WorkOrder, BundleNo, OpNo, EmployeeCode, ScannedAt, CutNo,
+        CASE WHEN ScannedAt >= @currentStart THEN 1 ELSE 0 END AS IsCurrentCycle
       FROM dbo.QrCode_Coupon
       WHERE IsScanned = 1 AND IsDeleted = 0 AND ScannedAt IS NOT NULL
         AND Department = @department
         AND ScannedAt >= @from AND ScannedAt < DATEADD(day, 1, @to)
     `);
   const rows = result.recordset as RawScanRow[];
+  // CutNo is passed through so enrichment picks the cut-detail row for the
+  // coupon's own cut — bundle Ids can repeat across cuts, and without it a
+  // scan could take another cut's bundle quantity.
   const enriched = await enrichCouponRows(rows, department);
   const dummyEmployees = await findDummyEmployeesByCodes(
     [...new Set(enriched.map((row) => row.EmployeeCode).filter(Boolean))],
@@ -169,7 +187,12 @@ export async function buildOrderWiseReport(
   } = resolvePeriod(cycleStartParam);
   const previousStart = previousPayCycleStart(currentStart);
 
-  const allScans = await fetchScansInRange(previousStart, toDate, department);
+  const allScans = await fetchScansInRange(
+    previousStart,
+    toDate,
+    department,
+    currentStart,
+  );
 
   const scannedWorkOrders = [...new Set(allScans.map((r) => r.WorkOrder))];
   const sewingOpsByWo = await fetchSewingOpCodesByWorkOrder(scannedWorkOrders, department);
@@ -190,7 +213,7 @@ export async function buildOrderWiseReport(
     const rate = Number(row.Rate) || 0;
     const value = qty * rate;
     const opInc = qty * (Number(row.Incentive) || 0);
-    const isCurrentCycle = new Date(row.ScannedAt) >= currentStart;
+    const isCurrentCycle = Number(row.IsCurrentCycle) === 1;
 
     const existing = byWorkOrder.get(row.WorkOrder) ?? {
       previousPaid: 0,
@@ -276,7 +299,9 @@ export async function buildOrderWiseReport(
         previousPaid: scan.previousPaid,
         currentClaim: scan.currentClaim,
         totalClaim,
-        balance: plan != null ? plan - totalClaim : null,
+        // Plan includes incentive ((rate + incentive) × qty), so the
+        // remaining balance subtracts what was earned including Op Inc.
+        balance: plan != null ? plan - total : null,
         opInc: scan.opInc,
         total,
         minutesProduced,

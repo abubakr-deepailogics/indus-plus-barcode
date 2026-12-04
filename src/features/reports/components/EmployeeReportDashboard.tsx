@@ -40,6 +40,10 @@ import {
 } from "../services/reports.service";
 import { useDepartment } from "@/lib/department-context";
 import { useReportSearch } from "../hooks/useReportSearch";
+import {
+  WORK_ORDER_COLUMNS,
+  computeWorkOrderTotals,
+} from "../utils/work-order-columns";
 import type {
   OperationReportItem,
   ReportSearchMode,
@@ -596,12 +600,10 @@ export function EmployeeReportDashboard() {
       ),
     [summary],
   );
-  const workOrderQtyTotal = useMemo(
-    () =>
-      (summary?.workOrders ?? []).reduce(
-        (acc, wo) => acc + (wo.bundleQty ?? 0),
-        0,
-      ),
+  // Footer totals for the Work Order tab's Order-Wise-style columns (shared
+  // by the on-screen and print tables).
+  const workOrderTotals = useMemo(
+    () => computeWorkOrderTotals(summary?.workOrders ?? []),
     [summary],
   );
 
@@ -872,23 +874,10 @@ export function EmployeeReportDashboard() {
         }
       }
     } else if (effectiveTab === "workOrders") {
-      headers = [
-        "Work Order #",
-        "Operations",
-        "Qty",
-        "Piece Rate",
-        "Incentive",
-        "Plan",
-        "Total Amount",
-      ];
+      headers = ["Work Order #", ...WORK_ORDER_COLUMNS.map((c) => c.header)];
       rows = summary.workOrders.map((wo) => [
         wo.workOrder,
-        wo.operationsCount,
-        wo.bundleQty ?? "",
-        wo.pieceRate != null ? Number(wo.pieceRate.toFixed(2)) : "",
-        wo.incentive != null ? Number(wo.incentive.toFixed(2)) : "",
-        wo.plan != null ? Number(wo.plan.toFixed(2)) : "",
-        Number(wo.totalAmount.toFixed(2)),
+        ...WORK_ORDER_COLUMNS.map((c) => c.csv(wo)),
       ]);
     } else if (effectiveTab === "employees" && employeeGroupDimension) {
       const groupHeader = DIMENSION_META[employeeGroupDimension].columnLabel;
@@ -1903,23 +1892,22 @@ export function EmployeeReportDashboard() {
             {effectiveTab === "workOrders" &&
               searchDimension === "workOrder" && (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
+                  <table className="w-full min-w-[1200px] text-left text-xs border-collapse [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[#475569] font-bold text-[10px] uppercase tracking-wider">
-                        <th className="py-2.5 px-3">Work Order #</th>
-                        <th className="py-2.5 px-3 text-center">Operations</th>
-                        <th className="py-2.5 px-3 text-center">Qty</th>
-                        <th className="py-2.5 px-3 text-right">Piece Rate</th>
-                        <th className="py-2.5 px-3 text-right">Incentive</th>
-                        <th className="py-2.5 px-3 text-right">Plan</th>
-                        <th className="py-2.5 px-3 text-right">Total Amount</th>
+                        <th className="py-2.5 px-3">W/O</th>
+                        {WORK_ORDER_COLUMNS.map((col) => (
+                          <th key={col.header} className="py-2.5 px-3 text-right">
+                            {col.header}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {summary.workOrders.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={7}
+                            colSpan={WORK_ORDER_COLUMNS.length + 1}
                             className="py-8 text-center text-slate-400 font-medium"
                           >
                             No work orders recorded for this period.
@@ -1936,28 +1924,20 @@ export function EmployeeReportDashboard() {
                                 {wo.workOrder}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-center font-semibold text-slate-700">
-                              {wo.operationsCount}
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-bold text-slate-800">
-                              {wo.bundleQty != null ? wo.bundleQty.toLocaleString() : "—"}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700">
-                              {wo.pieceRate != null
-                                ? formatAmount(wo.pieceRate)
-                                : "—"}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700">
-                              {wo.incentive != null
-                                ? formatAmount(wo.incentive)
-                                : "—"}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700">
-                              {wo.plan != null ? formatAmount(wo.plan) : "—"}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-bold text-emerald-700">
-                              Rs. {formatAmount(wo.totalAmount)}
-                            </td>
+                            {WORK_ORDER_COLUMNS.map((col) => (
+                              <td
+                                key={col.header}
+                                className={`py-2.5 px-3 text-right ${
+                                  col.emphasis === "money"
+                                    ? "font-bold text-emerald-700"
+                                    : col.emphasis === "bold"
+                                      ? "font-bold text-slate-800"
+                                      : "font-semibold text-slate-700"
+                                }`}
+                              >
+                                {col.cell(wo)}
+                              </td>
+                            ))}
                           </tr>
                         ))
                       )}
@@ -1965,39 +1945,21 @@ export function EmployeeReportDashboard() {
                     {summary.workOrders.length > 0 && (
                       <tfoot>
                         <tr className="bg-slate-50/80 border-t-2 border-slate-200 font-bold text-slate-800 text-xs">
-                          <td className="py-2.5 px-3" colSpan={2}>
+                          <td className="py-2.5 px-3">
                             Total ({summary.workOrders.length} Work Orders)
                           </td>
-                          <td className="py-2.5 px-3 text-center text-slate-900">
-                            {workOrderQtyTotal.toLocaleString()}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {formatAmount(
-                              summary.workOrders.reduce(
-                                (acc, wo) => acc + (wo.pieceRate ?? 0),
-                                0,
-                              ),
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {formatAmount(
-                              summary.workOrders.reduce(
-                                (acc, wo) => acc + (wo.incentive ?? 0),
-                                0,
-                              ),
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {formatAmount(
-                              summary.workOrders.reduce(
-                                (acc, wo) => acc + (wo.plan ?? 0),
-                                0,
-                              ),
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-emerald-700 font-black">
-                            Rs. {formatAmount(summary.totalAmount)}
-                          </td>
+                          {WORK_ORDER_COLUMNS.map((col) => (
+                            <td
+                              key={col.header}
+                              className={`py-2.5 px-3 text-right ${
+                                col.emphasis === "money"
+                                  ? "text-emerald-700 font-black"
+                                  : "text-slate-900"
+                              }`}
+                            >
+                              {col.footer(workOrderTotals)}
+                            </td>
+                          ))}
                         </tr>
                       </tfoot>
                     )}
@@ -3028,6 +2990,13 @@ export function EmployeeReportDashboard() {
               .print-ops-table td.text-right, .print-ops-table th.text-right {
                 text-align: right;
               }
+              /* The Work Order summary has 16 columns — shrink it so it
+                 still fits an A4 portrait page width. */
+              .print-ops-table.print-wide-table th,
+              .print-ops-table.print-wide-table td {
+                padding: 2px 2.5px;
+                font-size: 6.5px;
+              }
               /* Browsers repeat table-footer groups on every printed page.
                  Render report totals after the body instead, so each grand
                  total appears only once at the end of its report table. */
@@ -3509,24 +3478,24 @@ export function EmployeeReportDashboard() {
                           )}
                         </table>
                       ) : (
-                        <table className="print-ops-table">
+                        <table className="print-ops-table print-wide-table">
                           <thead>
                             <tr>
-                              <th>WORK ORDER #</th>
-                              <th className="text-center w-20">OPERATIONS</th>
-                              <th className="text-center w-20">QTY</th>
-                              <th className="text-right w-24">PIECE RATE</th>
-                              <th className="text-right w-24">INCENTIVE</th>
-                              <th className="text-right w-24">PLAN</th>
-                              <th className="text-right w-28">
-                                TOTAL AMOUNT (RS.)
-                              </th>
+                              <th>W/O</th>
+                              {WORK_ORDER_COLUMNS.map((col) => (
+                                <th key={col.header} className="text-right">
+                                  {col.printHeader}
+                                </th>
+                              ))}
                             </tr>
                           </thead>
                           <tbody>
                             {summary.workOrders.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="text-center">
+                                <td
+                                  colSpan={WORK_ORDER_COLUMNS.length + 1}
+                                  className="text-center"
+                                >
                                   No work orders recorded for this period.
                                 </td>
                               </tr>
@@ -3536,30 +3505,14 @@ export function EmployeeReportDashboard() {
                                   <td className="font-mono font-bold">
                                     {wo.workOrder}
                                   </td>
-                                  <td className="text-center">
-                                    {wo.operationsCount}
-                                  </td>
-                                  <td className="text-center font-bold">
-                                    {wo.bundleQty != null ? wo.bundleQty.toLocaleString() : "—"}
-                                  </td>
-                                  <td className="text-right">
-                                    {wo.pieceRate != null
-                                      ? formatAmount(wo.pieceRate)
-                                      : "—"}
-                                  </td>
-                                  <td className="text-right">
-                                    {wo.incentive != null
-                                      ? formatAmount(wo.incentive)
-                                      : "—"}
-                                  </td>
-                                  <td className="text-right">
-                                    {wo.plan != null
-                                      ? formatAmount(wo.plan)
-                                      : "—"}
-                                  </td>
-                                  <td className="text-right font-bold">
-                                    Rs. {formatAmount(wo.totalAmount)}
-                                  </td>
+                                  {WORK_ORDER_COLUMNS.map((col) => (
+                                    <td
+                                      key={col.header}
+                                      className={`text-right${col.emphasis ? " font-bold" : ""}`}
+                                    >
+                                      {col.cell(wo)}
+                                    </td>
+                                  ))}
                                 </tr>
                               ))
                             )}
@@ -3567,40 +3520,15 @@ export function EmployeeReportDashboard() {
                           {summary.workOrders.length > 0 && (
                             <tfoot>
                               <tr className="print-totals-row font-bold">
-                                <td colSpan={2}>
+                                <td>
                                   Total ({summary.workOrders.length} Work
                                   Orders)
                                 </td>
-                                <td className="text-center">
-                                  {workOrderQtyTotal.toLocaleString()}
-                                </td>
-                                <td className="text-right">
-                                  {formatAmount(
-                                    summary.workOrders.reduce(
-                                      (acc, wo) => acc + (wo.pieceRate ?? 0),
-                                      0,
-                                    ),
-                                  )}
-                                </td>
-                                <td className="text-right">
-                                  {formatAmount(
-                                    summary.workOrders.reduce(
-                                      (acc, wo) => acc + (wo.incentive ?? 0),
-                                      0,
-                                    ),
-                                  )}
-                                </td>
-                                <td className="text-right">
-                                  {formatAmount(
-                                    summary.workOrders.reduce(
-                                      (acc, wo) => acc + (wo.plan ?? 0),
-                                      0,
-                                    ),
-                                  )}
-                                </td>
-                                <td className="text-right">
-                                  Rs. {formatAmount(summary.totalAmount)}
-                                </td>
+                                {WORK_ORDER_COLUMNS.map((col) => (
+                                  <td key={col.header} className="text-right">
+                                    {col.footer(workOrderTotals)}
+                                  </td>
+                                ))}
                               </tr>
                             </tfoot>
                           )}

@@ -69,13 +69,26 @@ export interface WorkOrderReportItem {
   couponCount: number;
   totalQty: number; // scanned/produced qty within the report's date range (used by CSV export as "Output (Pcs)")
   bundleQty: number | null; // total quantity across the work order's saved bundles, not date-scoped
-  orderQty: number | null; // the work order's overall ERP order quantity (cut-detail snapshot), not scanned/date-scoped
+  orderQty: number | null; // the Style Bulletin page's "Order Qty" for this WO (see style-bulletin-totals.service.ts) — shown as the Work Order tab's Qty; not scanned/date-scoped
   totalSam: number;
   totalAmount: number;
   operationsCount: number;
-  pieceRate: number | null; // sum of Sewing piece-rate across all this WO's operations, from the live style bulletin — same source as finance-report.service.ts's totalRate
-  incentive: number | null;
-  plan: number | null; // (pieceRate + incentive) * bundleQty (the displayed Qty column); null when any is missing
+  pieceRate: number | null; // "Total Rate": the Style Bulletin page's Total Rate — piece rate summed over EVERY operation of the WO in the department, whatever was generated/scanned
+  incentive: number | null; // same, for incentive (UD_Commission)
+  plan: number | null; // (pieceRate + incentive) * orderQty (the displayed Qty column); null when any is missing
+  // ── Order-Wise-style payment columns ──────────────────────────────────
+  // Same meaning as OrderWiseReportRow's columns, but on THIS report's
+  // basis: the selected date range instead of a pay cycle (rates are the
+  // same overall bulletin totals as Order Wise).
+  samPerPiece: number | null; // "Total SAM": the Style Bulletin page's Total SAM — "Excl 0" figure — SMV summed over every operation of the WO in the department whose piece rate isn't 0
+  previousPaid: number; // sum(qty * rate) for this WO's coupons scanned BEFORE the range's `from` (all earlier scans, not just one cycle); 0 when the range has no `from` or outside Work Order mode
+  currentClaim: number; // sum(qty * rate) for this WO's coupons scanned within the range
+  totalClaim: number; // previousPaid + currentClaim
+  opInc: number; // sum(qty * incentive) across the same scans as totalClaim (before + within the range)
+  total: number; // totalClaim + opInc — everything earned on this WO to date
+  balance: number | null; // plan - total; null when plan is null
+  qtyProduced: number | null; // round(currentClaim / pieceRate) — complete garments' worth of the range's claim; null when pieceRate is missing/0
+  minutesProduced: number | null; // round(samPerPiece * currentClaim / pieceRate); null when either is missing
 }
 
 export interface SectionReportItem {
@@ -223,15 +236,15 @@ export interface OrderWiseReportRow {
   totalRate: number | null; // total Sewing piece-rate across ALL sections for this work order from the IndusPlus live style bulletin; Plan = totalRate × washQty
   totalIncentive: number | null;
   washQty: number | null; // the order's overall cut quantity (cut-detail snapshot) — legacy column name, NOT department-scoped
-  plan: number | null; // totalRate * washQty — total price to finish the whole order
+  plan: number | null; // (totalRate + totalIncentive) * washQty — total price to finish the whole order
   previousPaid: number; // sum(qty * rate) for this WO's Sewing coupons scanned during LAST pay-cycle
   currentClaim: number; // sum(qty * rate) for this WO's Sewing coupons scanned during THIS pay-cycle
   totalClaim: number; // previousPaid + currentClaim
-  balance: number | null; // plan - totalClaim (null when plan is null, i.e. no order quantity on record)
+  balance: number | null; // plan - total (null when plan is null, i.e. no order quantity on record)
   opInc: number; // sum(qty * UD_Commission) for the report's scanned Sewing coupons
   total: number; // totalClaim + opInc
-  minutesProduced: number; // totalSam (order-level) * qtyProduced — NOT sum(qty * smv) per scan
-  qtyProduced: number; // sum(qty) for this WO's Sewing coupons scanned during THIS pay-cycle
+  minutesProduced: number; // totalSam (order-level) * (currentClaim / totalRate), rounded — NOT sum(qty * smv) per scan
+  qtyProduced: number; // round(currentClaim / totalRate) — complete garments' worth of this cycle's claim
 }
 
 // Also currently scoped to the Sewing department only — same first-pass
