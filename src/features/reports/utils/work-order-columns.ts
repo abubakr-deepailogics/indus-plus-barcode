@@ -6,6 +6,7 @@ import type { WorkOrderReportItem } from "../types";
 // by each table (badge on screen, plain in print) and is not listed here.
 
 export interface WorkOrderTotals {
+  samPerPiece: number;
   pieceRate: number;
   qty: number;
   plan: number;
@@ -46,7 +47,7 @@ export const WORK_ORDER_COLUMNS: WorkOrderColumn[] = [
     cell: (wo) => (wo.samPerPiece != null ? wo.samPerPiece.toFixed(3) : "—"),
     csv: (wo) =>
       wo.samPerPiece != null ? Number(wo.samPerPiece.toFixed(3)) : "",
-    footer: () => "—", // per-garment figure — summing across orders means nothing
+    footer: (t) => t.samPerPiece.toFixed(3), // summed like Total Rate
   },
   {
     header: "Total Rate",
@@ -135,6 +136,7 @@ export function computeWorkOrderTotals(
   rows: WorkOrderReportItem[],
 ): WorkOrderTotals {
   const t: WorkOrderTotals = {
+    samPerPiece: 0,
     pieceRate: 0,
     qty: 0,
     plan: 0,
@@ -148,6 +150,7 @@ export function computeWorkOrderTotals(
     qtyProduced: 0,
   };
   for (const wo of rows) {
+    t.samPerPiece += wo.samPerPiece ?? 0;
     t.pieceRate += wo.pieceRate ?? 0;
     t.qty += wo.orderQty ?? 0;
     t.plan += wo.plan ?? 0;
