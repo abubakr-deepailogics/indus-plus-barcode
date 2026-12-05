@@ -18,6 +18,10 @@ import * as couponScanningService from "../services/coupon-scanning.service";
 
 const EMPTY_ROW_COUNT = 10;
 
+// TEMP (2026-12-05): skip the HRMS attendance check for one day.
+// Set to false to re-enable — no other change needed.
+const ATTENDANCE_CHECK_DISABLED = true;
+
 function makeEmptyRows() {
   return Array.from({ length: EMPTY_ROW_COUNT }, (_, i) => makeEmptyRow(i + 1));
 }
@@ -184,6 +188,11 @@ export function useCouponScanning() {
       if (!employeeCodeToCheck.trim() || !dateToCheck) {
         setIsEmployeePresent(null);
         return false;
+      }
+      // TEMP: attendance check bypassed for one day. Set back to false to re-enable.
+      if (ATTENDANCE_CHECK_DISABLED) {
+        setIsEmployeePresent(true);
+        return true;
       }
       setCheckingAttendance(true);
       try {
