@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { buildMetricDetails } from "../services/metric-details";
 import { WORK_ORDER_DETAIL_LIMIT } from "../constants";
-import type { DashboardInsights, DashboardMetric } from "../types";
+import type { DashboardInsights, DashboardMetric, WorkOrderInsight } from "../types";
 
 const number = new Intl.NumberFormat();
 const departmentColors = { sewing: "#b11016", washing: "#d65a5e", finishing: "#e8a1a4" } as const;
@@ -13,12 +13,25 @@ function percent(value: number, total: number) {
   return total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
 }
 
+const totalScanned = (r: WorkOrderInsight) => Math.max(0, r.generatedCoupons - r.pendingCoupons);
+
+type ColumnKey = "total" | "totalScanned" | "tenureScanned" | "pending";
+
+// Pending is all-time (IsScanned = 0), so all-time scanned = total − pending;
+// scannedCoupons only counts scans inside the selected tenure.
+const columns: { key: ColumnKey; label: string; value: (row: WorkOrderInsight) => number }[] = [
+  { key: "total", label: "Total", value: (r) => r.generatedCoupons },
+  { key: "totalScanned", label: "Total scanned", value: totalScanned },
+  { key: "tenureScanned", label: "Scanned in tenure", value: (r) => r.scannedCoupons },
+  { key: "pending", label: "Pending", value: (r) => r.pendingCoupons },
+];
+
 // Which work-order column the open card is about — highlighted in the table.
-const focusColumn: Record<DashboardMetric, "generatedCoupons" | "scannedCoupons" | "pendingCoupons"> = {
-  total: "generatedCoupons",
-  scanned: "scannedCoupons",
-  completed: "scannedCoupons",
-  pending: "pendingCoupons",
+const focusColumn: Record<DashboardMetric, ColumnKey> = {
+  total: "total",
+  scanned: "tenureScanned",
+  completed: "totalScanned",
+  pending: "pending",
 };
 
 export function MetricDetailsDialog({
@@ -91,14 +104,14 @@ export function MetricDetailsDialog({
                   <p className="mt-3 rounded-xl border border-dashed border-[#efc3c6] bg-[#fffafa] py-8 text-center text-sm text-slate-500">{details.emptyText}</p>
                 ) : (
                   <div className="mt-3 max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
-                    <table className="w-full min-w-[560px] text-xs">
+                    <table className="w-full min-w-[680px] text-xs">
                       <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                         <tr>
                           <th className="px-3 py-2 text-left font-semibold">Work order</th>
                           <th className="px-3 py-2 text-left font-semibold">Department</th>
-                          {(["generatedCoupons", "scannedCoupons", "pendingCoupons"] as const).map((key) => (
-                            <th key={key} className={`px-3 py-2 text-right font-semibold ${focusColumn[metric] === key ? "text-[#b11016]" : ""}`}>
-                              {key === "generatedCoupons" ? "Total" : key === "scannedCoupons" ? "Scanned" : "Pending"}
+                          {columns.map((col) => (
+                            <th key={col.key} className={`px-3 py-2 text-right font-semibold ${focusColumn[metric] === col.key ? "text-[#b11016]" : ""}`}>
+                              {col.label}
                             </th>
                           ))}
                           <th className="w-32 px-3 py-2 text-left font-semibold">Progress</th>
@@ -106,14 +119,14 @@ export function MetricDetailsDialog({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {details.workOrders.map((row) => {
-                          const progress = percent(row.generatedCoupons - row.pendingCoupons, row.generatedCoupons);
+                          const progress = percent(totalScanned(row), row.generatedCoupons);
                           return (
                             <tr key={`${row.department}-${row.workOrder}`} className="transition-colors hover:bg-[#fff1f2]/50">
                               <td className="px-3 py-2 font-semibold text-[#211f20]">{row.workOrder || "—"}</td>
                               <td className="px-3 py-2 capitalize text-slate-600">{row.department}</td>
-                              {(["generatedCoupons", "scannedCoupons", "pendingCoupons"] as const).map((key) => (
-                                <td key={key} className={`px-3 py-2 text-right tabular-nums ${focusColumn[metric] === key ? "font-bold text-[#b11016]" : "text-slate-600"}`}>
-                                  {number.format(row[key])}
+                              {columns.map((col) => (
+                                <td key={col.key} className={`px-3 py-2 text-right tabular-nums ${focusColumn[metric] === col.key ? "font-bold text-[#b11016]" : "text-slate-600"}`}>
+                                  {number.format(col.value(row))}
                                 </td>
                               ))}
                               <td className="px-3 py-2">
