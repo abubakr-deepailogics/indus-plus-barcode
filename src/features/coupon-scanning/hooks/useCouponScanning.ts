@@ -1080,7 +1080,8 @@ export function useCouponScanning() {
     section,
     shift,
     setShift,
-    isEmployeePresent,
+    // TEMP: treat everyone as present while ATTENDANCE_CHECK_DISABLED.
+    isEmployeePresent: ATTENDANCE_CHECK_DISABLED ? true : isEmployeePresent,
     checkingAttendance,
     verifyAttendance,
 
