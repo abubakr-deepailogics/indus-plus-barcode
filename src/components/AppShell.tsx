@@ -19,6 +19,7 @@ import {
   Search as SearchIcon,
   RotateCcw,
   Users,
+  History,
   ClipboardCheck,
 } from "lucide-react";
 
@@ -282,6 +283,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               Manage Users
             </Link>
           )}
+          {user?.isAdmin && (
+            <Link
+              href="/audit-log"
+              className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+            >
+              <History className="size-3.5" />
+              Audit Log
+            </Link>
+          )}
           {/* User Profile */}
           <div className="flex items-center gap-3 border-l border-[#f1f5f9] pl-4 sm:pl-6">
             <div className="w-9 h-9 rounded-full bg-[#1e293b] flex items-center justify-center font-semibold text-white text-xs shadow-inner">
@@ -378,6 +388,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <span className="flex items-center gap-2">
                 <Users className="size-3.5" />
                 Manage Users
+              </span>
+              <ChevronRight className="size-3.5" />
+            </Link>
+          )}
+          {user?.isAdmin && (
+            <Link
+              href="/audit-log"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700"
+            >
+              <span className="flex items-center gap-2">
+                <History className="size-3.5" />
+                Audit Log
               </span>
               <ChevronRight className="size-3.5" />
             </Link>
