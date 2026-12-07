@@ -3,18 +3,10 @@ import type { Instrumentation } from "next";
 // Server-side error hooks. The logger uses node:fs, so it only loads in the
 // Node.js runtime.
 
-const PROCESS_HANDLERS = Symbol.for("indus.logger.processHandlers");
-
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const g = globalThis as unknown as Record<symbol, boolean | undefined>;
-  if (g[PROCESS_HANDLERS]) return;
-  g[PROCESS_HANDLERS] = true;
-
-  const { logger } = await import("@/lib/logger");
-  process.on("unhandledRejection", (reason) => logger.error("Unhandled promise rejection", { err: reason }));
-  // The *Monitor* variant observes without changing Node's crash behavior.
-  process.on("uncaughtExceptionMonitor", (err, origin) => logger.error("Uncaught exception", { err, origin }));
+  const { registerProcessHandlers } = await import("@/lib/logger/process");
+  registerProcessHandlers();
 }
 
 // Errors Next.js catches itself: Server Component render failures, server

@@ -1,20 +1,94 @@
 import sql from "mssql";
 import { logger } from "@/lib/logger";
+import { getRequestContext, type RequestContext } from "@/lib/logger/context";
 
-// Attach the failing SQL text to every query error (as `err.sqlText`), so
-// server logs show WHICH query timed out or failed to parse instead of a bare
-// "Incorrect syntax near ')'" / "ETIMEOUT". Patched once on the prototype so
-// it covers pool requests and transaction requests alike. Only the SQL
-// text is logged, never parameter values: queries are parameterized, so
-// user data isn't included.
-const PATCHED = Symbol.for("indus.mssql.sqlTextOnError");
+// ---------------------------------------------------------------------------
+// Audit attribution. The dbo.AuditLog triggers (db/migrations/065+) read who
+// made a change from SESSION_CONTEXT. Session context lives on the pooled
+// connection and is still there for the next request that borrows it
+// (verified), so EVERY query on an audited pool sets all keys again — to NULL
+// outside a request — in the same batch. Every app write goes through
+// request.query(), so no route can forget it.
+// ---------------------------------------------------------------------------
+
+/** Only this database has audit triggers; other pools are left untouched. */
+const AUDITED_DATABASE: Database = "pitSystem";
+
+const AUDIT_CONTEXT_KEYS = [
+  ["UserId", 100],
+  ["UserEmail", 256],
+  ["Ip", 45],
+  ["UserAgent", 400],
+  ["RequestId", 64],
+] as const;
+
+type AuditKey = (typeof AUDIT_CONTEXT_KEYS)[number][0];
+
+/**
+ * Builds the `sp_set_session_context` prefix and its parameter values for one
+ * query. Returns null when the command must not be prefixed: CREATE/ALTER
+ * (VIEW/PROC/TRIGGER must be first in their batch). The prefix has no newline,
+ * so SQL Server error line numbers still match the caller's SQL, and adds no
+ * rowsAffected/recordset entries (verified), so callers' indexes don't shift.
+ */
+export function buildAuditContextPrefix(
+  command: string,
+  ctx: Pick<RequestContext, "userId" | "userEmail" | "ip" | "userAgent" | "requestId"> | undefined,
+): { prefix: string; params: { name: string; maxLength: number; value: string | null }[] } | null {
+  if (/^\s*(CREATE|ALTER)\s/i.test(command)) return null;
+  const values: Record<AuditKey, string | undefined> = {
+    UserId: ctx?.userId?.toString(),
+    UserEmail: ctx?.userEmail,
+    Ip: ctx?.ip,
+    UserAgent: ctx?.userAgent,
+    RequestId: ctx?.requestId,
+  };
+  let prefix = "";
+  const params = AUDIT_CONTEXT_KEYS.map(([key, maxLength]) => {
+    const name = `__audit${key}`;
+    prefix += `EXEC sp_set_session_context N'${key}', @${name};`;
+    return { name, maxLength, value: values[key]?.slice(0, maxLength) || null };
+  });
+  return { prefix, params };
+}
+
+// Pools whose queries carry audit context. On globalThis so dev HMR keeps it.
+const AUDITED_POOLS_KEY = Symbol.for("indus.mssql.auditedPools");
+const globalRefs = globalThis as unknown as Record<symbol, WeakSet<object> | undefined>;
+const auditedPools = (globalRefs[AUDITED_POOLS_KEY] ??= new WeakSet<object>());
+
+function isAuditedRequest(request: unknown): boolean {
+  // request.parent is the pool, or a transaction whose parent is the pool.
+  let node = (request as { parent?: unknown } | undefined)?.parent;
+  for (let depth = 0; depth < 2 && node; depth++) {
+    if (auditedPools.has(node as object)) return true;
+    node = (node as { parent?: unknown }).parent;
+  }
+  return false;
+}
+
+// Patched once on the prototype so it covers pool and transaction requests:
+// - audited pools: prefix the audit session context (above),
+// - every query: attach the failing SQL text to the error (as `err.sqlText`),
+//   so logs show WHICH query failed instead of a bare "ETIMEOUT". Only the
+//   caller's SQL text is logged, never parameter values.
+const PATCHED = Symbol.for("indus.mssql.queryPatch.v2");
 type QueryFn = (command: string, callback?: unknown) => Promise<unknown>;
 const requestProto = sql.Request.prototype as unknown as Record<symbol, boolean> & { query: QueryFn };
 if (!requestProto[PATCHED]) {
   const originalQuery = requestProto.query;
   requestProto.query = function (this: unknown, command, callback) {
     if (callback) return originalQuery.call(this, command, callback);
-    return originalQuery.call(this, command).catch((err: unknown) => {
+    let sent = command;
+    if (typeof command === "string" && isAuditedRequest(this)) {
+      const audit = buildAuditContextPrefix(command, getRequestContext());
+      if (audit) {
+        const request = this as sql.Request;
+        for (const p of audit.params) request.input(p.name, sql.NVarChar(p.maxLength), p.value);
+        sent = audit.prefix + command;
+      }
+    }
+    return originalQuery.call(this, sent).catch((err: unknown) => {
       if (err && typeof err === "object") {
         // Untrimmed, so the server's `lineNumber` lines up with this text.
         Object.assign(err, { sqlText: String(command).slice(0, 4000) });
@@ -54,6 +128,7 @@ export async function getPool(db: Database) {
     // objects (they're being looked up on the wrong server entirely). Each
     // key needs its own real, independent pool instance.
     const pool = new sql.ConnectionPool(connectionString);
+    if (db === AUDITED_DATABASE) auditedPools.add(pool);
     // An idle connection dropping emits 'error' on the pool; unhandled, that
     // crashes the process. Log it; the pool replaces broken connections itself.
     pool.on("error", (err) => logger.error("DB pool error", { db, err }));
