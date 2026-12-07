@@ -1,5 +1,6 @@
 import { requireAdminSession, AuthError } from "@/lib/require-session";
 import { setUserPassword } from "@/features/auth/services/users.service";
+import { recordAuthEvent } from "@/features/auth/services/auth-events.service";
 import { isPasswordStrongEnough, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 import { withRoute } from "@/lib/logger/with-route";
 import { logger } from "@/lib/logger";
@@ -43,6 +44,11 @@ export const POST = withRoute(async function POST(request: Request, { params }: 
     if (!updated) {
       return Response.json({ error: "User not found." }, { status: 404 });
     }
+    // Record = the user whose password was reset; actor = the admin.
+    await recordAuthEvent("PASSWORD_RESET", {
+      recordId: userId,
+      actor: { userId: session.userId, email: session.email },
+    });
     return Response.json({ ok: true });
   } catch (err) {
     if (err instanceof AuthError) {

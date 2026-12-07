@@ -6,6 +6,20 @@ export type AuthUser = {
   mustResetPassword: boolean;
 };
 
+/** Result of a sign-in attempt. The failure reason is for the audit log only; the client always gets one generic message. */
+export type CredentialCheck =
+  | { ok: true; user: AuthUser; mustResetPassword: boolean }
+  | { ok: false; reason: "unknown_user" | "inactive" | "wrong_password"; userId?: number };
+
+/** Sign-in and password events recorded in dbo.AuditLog (TableName 'Auth'). Max 30 chars (AuditLog.Action). */
+export type AuthEventAction =
+  | "LOGIN"
+  | "LOGIN_FAILED"
+  | "LOGOUT"
+  | "PASSWORD_CHANGED"
+  | "PASSWORD_CHANGE_FAILED"
+  | "PASSWORD_RESET";
+
 export type ManagedUser = {
   id: number;
   email: string;

@@ -14,7 +14,8 @@ BEGIN
     AuditId   BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AuditLog PRIMARY KEY CLUSTERED,
     TableName SYSNAME        NOT NULL,
     RecordId  NVARCHAR(100)  NOT NULL,
-    Action    VARCHAR(20)    NOT NULL, -- I/U/D from triggers; LOGIN, LOGIN_FAILED, LOGOUT, PASSWORD_RESET from the app
+    Action    VARCHAR(30)    NOT NULL, -- I/U/D from triggers; LOGIN, LOGIN_FAILED, LOGOUT, PASSWORD_CHANGED,
+                                       -- PASSWORD_CHANGE_FAILED, PASSWORD_RESET from the auth routes
     OldValues NVARCHAR(MAX)  NULL, -- JSON row before the change (NULL on insert)
     NewValues NVARCHAR(MAX)  NULL, -- JSON row after the change (NULL on delete)
     UserId    NVARCHAR(100)  NULL,

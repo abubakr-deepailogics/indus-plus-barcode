@@ -1,6 +1,6 @@
 import { getPool, sql } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import type { AuthUser, CreateUserInput, ManagedUser, UpdateUserInput } from "@/features/auth/types";
+import type { AuthUser, CreateUserInput, CredentialCheck, ManagedUser, UpdateUserInput } from "@/features/auth/types";
 
 type UserRow = {
   UserId: number;
@@ -62,11 +62,12 @@ export async function findUserById(userId: number): Promise<UserRow | null> {
 export async function verifyCredentials(
   email: string,
   password: string,
-): Promise<{ user: AuthUser; mustResetPassword: boolean } | null> {
+): Promise<CredentialCheck> {
   const row = await findUserByEmail(email);
-  if (!row || !row.IsActive) return null;
+  if (!row) return { ok: false, reason: "unknown_user" };
+  if (!row.IsActive) return { ok: false, reason: "inactive", userId: row.UserId };
   const valid = await verifyPassword(password, row.PasswordHash);
-  if (!valid) return null;
+  if (!valid) return { ok: false, reason: "wrong_password", userId: row.UserId };
 
   const pool = await getPool("pitSystem");
   await pool
@@ -74,7 +75,7 @@ export async function verifyCredentials(
     .input("userId", sql.Int, row.UserId)
     .query("UPDATE dbo.Users SET LastLoginAt = GETDATE() WHERE UserId = @userId");
 
-  return { user: toAuthUser(row), mustResetPassword: row.MustResetPassword };
+  return { ok: true, user: toAuthUser(row), mustResetPassword: row.MustResetPassword };
 }
 
 export async function listUsers(): Promise<ManagedUser[]> {
