@@ -104,9 +104,12 @@ export async function createUser(
       .input("isAdmin", sql.Bit, input.isAdmin)
       .input("createdBy", sql.NVarChar, createdBy)
       .query<UserRow>(`
+        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        DECLARE @ids TABLE (UserId INT);
         INSERT INTO dbo.Users (Email, DisplayName, PasswordHash, IsAdmin, IsActive, MustResetPassword, CreatedBy)
-        OUTPUT INSERTED.*
-        VALUES (@email, @displayName, @passwordHash, @isAdmin, 1, 1, @createdBy)
+        OUTPUT INSERTED.UserId INTO @ids (UserId)
+        VALUES (@email, @displayName, @passwordHash, @isAdmin, 1, 1, @createdBy);
+        SELECT u.* FROM dbo.Users u JOIN @ids i ON i.UserId = u.UserId;
       `);
     return toManagedUser(result.recordset[0]);
   } catch (err) {
@@ -147,10 +150,13 @@ export async function updateUser(
   }
 
   sets.push("UpdatedAt = GETDATE()");
+  // OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
   const result = await request.query<UserRow>(`
+    DECLARE @ids TABLE (UserId INT);
     UPDATE dbo.Users SET ${sets.join(", ")}
-    OUTPUT INSERTED.*
-    WHERE UserId = @userId
+    OUTPUT INSERTED.UserId INTO @ids (UserId)
+    WHERE UserId = @userId;
+    SELECT u.* FROM dbo.Users u JOIN @ids i ON i.UserId = u.UserId;
   `);
   return result.recordset[0] ? toManagedUser(result.recordset[0]) : null;
 }

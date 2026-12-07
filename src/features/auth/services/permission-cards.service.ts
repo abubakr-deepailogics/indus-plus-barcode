@@ -167,9 +167,12 @@ export async function createPermissionCard(
       .input("description", sql.NVarChar(300), input.description)
       .input("createdBy", sql.NVarChar(255), createdBy)
       .query<{ CardId: number }>(`
+        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        DECLARE @out TABLE (CardId INT);
         INSERT INTO dbo.PermissionCards (Name, Description, CreatedBy)
-        OUTPUT INSERTED.CardId
-        VALUES (@name, @description, @createdBy)
+        OUTPUT INSERTED.CardId INTO @out (CardId)
+        VALUES (@name, @description, @createdBy);
+        SELECT CardId FROM @out;
       `);
     const cardId = result.recordset[0].CardId;
     await writeCardChildren(transaction, cardId, input);

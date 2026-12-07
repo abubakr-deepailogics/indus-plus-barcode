@@ -656,8 +656,11 @@ export async function generateBundles(
         .input("isMerged", sql.Bit, false)
         .input("cutNos", sql.NVarChar, JSON.stringify(allocations.map((item) => item.cutNo)))
         .input("insertedBy", sql.NVarChar, userEmail || "system")
-        .query(`INSERT INTO dbo.BundleGeneration (WorkOrder, BundleSequence, BundleId, BundleQty, SourceTransactionQty, SourceInseam, SourceSize, SourceShade, IsMerged, CutNosJson, InsertedBy)
-          OUTPUT INSERTED.Id AS Id VALUES (@workOrder, @sequence, @bundleId, @bundleQty, @sourceQty, @sourceInseam, @sourceSize, @sourceShade, @isMerged, @cutNos, @insertedBy)`);
+        // OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        .query(`DECLARE @out TABLE (Id BIGINT);
+          INSERT INTO dbo.BundleGeneration (WorkOrder, BundleSequence, BundleId, BundleQty, SourceTransactionQty, SourceInseam, SourceSize, SourceShade, IsMerged, CutNosJson, InsertedBy)
+          OUTPUT INSERTED.Id INTO @out (Id) VALUES (@workOrder, @sequence, @bundleId, @bundleQty, @sourceQty, @sourceInseam, @sourceSize, @sourceShade, @isMerged, @cutNos, @insertedBy);
+          SELECT Id FROM @out;`);
       const bundleId = number(insert.recordset[0]?.Id);
       await new sql.Request(transaction)
         .input("bundleGenerationId", sql.BigInt, bundleId)

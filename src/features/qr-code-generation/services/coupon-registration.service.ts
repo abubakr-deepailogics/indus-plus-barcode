@@ -117,8 +117,15 @@ async function insertCouponBatch(
     .input("insertedBy", sql.NVarChar, insertedBy)
     .input("generationId", sql.UniqueIdentifier, generationId)
     .input("CouponRows", buildCouponRowsTable(batch)).query(`
+      -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+      -- The three SELECTs at the end keep the recordset order callers read:
+      -- [0] inserted, [1] restored, [2] Cut No. updated.
+      DECLARE @inserted TABLE (BundleNo NVARCHAR(100), OpNo NVARCHAR(50));
+      DECLARE @restored TABLE (BundleNo NVARCHAR(100), OpNo NVARCHAR(50));
+      DECLARE @cutNoUpdated TABLE (BundleNo NVARCHAR(100), OpNo NVARCHAR(50));
+
       INSERT INTO dbo.QrCode_Coupon (CouponCode, WorkOrder, BundleNo, OpNo, Section, CutNo, Department, InsertedBy, Id)
-      OUTPUT inserted.BundleNo, inserted.OpNo
+      OUTPUT inserted.BundleNo, inserted.OpNo INTO @inserted (BundleNo, OpNo)
       SELECT src.CouponCode, @workOrder, src.BundleNo, src.OpNo, src.Section, src.CutNo, @department, @insertedBy, @generationId
       FROM @CouponRows src
       WHERE NOT EXISTS (
@@ -149,7 +156,7 @@ async function insertCouponBatch(
           c.ScanBy = NULL,
           c.ScannedAt = NULL,
           c.SystemScannedAt = NULL
-      OUTPUT inserted.BundleNo, inserted.OpNo
+      OUTPUT inserted.BundleNo, inserted.OpNo INTO @restored (BundleNo, OpNo)
       FROM dbo.QrCode_Coupon c
       INNER JOIN @CouponRows src
         ON src.BundleNo = c.BundleNo AND src.OpNo = c.OpNo
@@ -159,7 +166,7 @@ async function insertCouponBatch(
 
       UPDATE c
       SET c.CutNo = src.CutNo
-      OUTPUT inserted.BundleNo, inserted.OpNo
+      OUTPUT inserted.BundleNo, inserted.OpNo INTO @cutNoUpdated (BundleNo, OpNo)
       FROM dbo.QrCode_Coupon c
       INNER JOIN @CouponRows src
         ON src.BundleNo = c.BundleNo AND src.OpNo = c.OpNo
@@ -169,6 +176,10 @@ async function insertCouponBatch(
         AND c.IsScanned = 0
         AND c.WageId IS NULL
         AND ISNULL(c.CutNo, '') <> ISNULL(src.CutNo, '');
+
+      SELECT BundleNo, OpNo FROM @inserted;
+      SELECT BundleNo, OpNo FROM @restored;
+      SELECT BundleNo, OpNo FROM @cutNoUpdated;
     `);
   const recordsets = result.recordsets as unknown as {
     BundleNo: string;

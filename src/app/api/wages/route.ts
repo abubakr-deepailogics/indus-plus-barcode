@@ -238,10 +238,13 @@ export const POST = withRoute(async function POST(request: Request) {
       .input("createdBy", sql.NVarChar, createdBy)
       .input("department", sql.NVarChar, department)
       .query(`
+        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        DECLARE @out TABLE (WageId INT);
         INSERT INTO dbo.EmployeeWages
           (Title, FromDate, ToDate, TotalCoupons, TotalQty, TotalAmount, CreatedBy, CreatedAt, Department)
-        OUTPUT inserted.WageId
+        OUTPUT inserted.WageId INTO @out (WageId)
         VALUES (@title, @fromDate, @toDate, @totalRows, @totalQty, @totalAmount, @createdBy, GETDATE(), @department);
+        SELECT WageId FROM @out;
       `);
 
     const wageId = headerResult.recordset[0]?.WageId as number;

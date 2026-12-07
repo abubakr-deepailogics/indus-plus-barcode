@@ -92,9 +92,14 @@ export const POST = withRoute(async function POST(request: Request) {
       .input("fileData", sql.VarBinary(sql.MAX), buffer)
       .input("createdBy", sql.NVarChar, createdBy || null)
       .query(`
+        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        DECLARE @out TABLE (Id INT, WorkOrder NVARCHAR(100), Department NVARCHAR(50), FileName NVARCHAR(260),
+                            ContentType NVARCHAR(100), CreatedAt DATETIME, CreatedBy NVARCHAR(100));
         INSERT INTO dbo.StyleBulletin_Attachment (WorkOrder, Department, FileName, ContentType, FileData, CreatedBy)
         OUTPUT INSERTED.Id, INSERTED.WorkOrder, INSERTED.Department, INSERTED.FileName, INSERTED.ContentType, INSERTED.CreatedAt, INSERTED.CreatedBy
-        VALUES (@workOrder, @department, @fileName, @contentType, @fileData, @createdBy)
+          INTO @out (Id, WorkOrder, Department, FileName, ContentType, CreatedAt, CreatedBy)
+        VALUES (@workOrder, @department, @fileName, @contentType, @fileData, @createdBy);
+        SELECT Id, WorkOrder, Department, FileName, ContentType, CreatedAt, CreatedBy FROM @out;
       `);
 
     return Response.json(result.recordset[0]);

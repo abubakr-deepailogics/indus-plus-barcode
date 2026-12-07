@@ -245,7 +245,9 @@ export async function saveWashingCutReport(
         )`;
       });
 
+      // OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
       const insertResult = await req.query(`
+        DECLARE @out TABLE (id BIGINT, bundleId NVARCHAR(50));
         INSERT INTO dbo.CutReport (
           [WorkOrder],
           [SaleOrderNo],
@@ -263,8 +265,9 @@ export async function saveWashingCutReport(
           [InsertedBy],
           [IsDeleted]
         )
-        OUTPUT INSERTED.[Id] AS id, INSERTED.[BundleId] AS bundleId
-        VALUES ${valueClauses.join(", ")}
+        OUTPUT INSERTED.[Id], INSERTED.[BundleId] INTO @out (id, bundleId)
+        VALUES ${valueClauses.join(", ")};
+        SELECT id, bundleId FROM @out;
       `);
 
       insertedRows.push(
