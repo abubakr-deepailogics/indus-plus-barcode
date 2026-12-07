@@ -18,6 +18,7 @@ import {
   Check,
   X,
   Eraser,
+  Trash2,
   SlidersHorizontal,
   ClipboardList,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import { PageSetupModal } from "@/features/qr-code-generation/components/PageSet
 import { CodeTypeSelectionModal } from "@/features/qr-code-generation/components/CodeTypeSelectionModal";
 import {
   UnscanOrDeleteCouponModal,
+  type CouponAction,
   type CouponActionFilters,
 } from "@/features/qr-code-generation/components/UnscanOrDeleteCouponModal";
 import type { PageSetupConfig } from "@/features/qr-code-generation/types";
@@ -135,7 +137,8 @@ export default function CouponTracingPage() {
     useState<(typeof SCANNED_OPTIONS)[number]["value"]>("");
   const [showPageSetupModal, setShowPageSetupModal] = useState(false);
   const [showCodeTypeModal, setShowCodeTypeModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // Which coupon action's confirm modal is open (null = none).
+  const [couponAction, setCouponAction] = useState<CouponAction | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   // Draft copy of the filter fields (work order included), edited while the
   // modal is open — the real (applied) filters above only change when
@@ -685,9 +688,11 @@ export default function CouponTracingPage() {
   // Selection and Unscan / Delete work with or without a traced work order;
   // without one they act across every matching work order (the confirm
   // modal says so). Print stays scoped to one work order.
-  const canActOnCoupons =
-    can("coupon-tracing-unscan", "create") &&
-    can("coupon-tracing", "delete");
+  // Unscan and Delete are separate buttons, each shown only with its own
+  // permission; the row selection is there whenever either one is.
+  const canUnscanCoupons = can("coupon-tracing-unscan", "create");
+  const canDeleteCoupons = can("coupon-tracing", "delete");
+  const canActOnCoupons = canUnscanCoupons || canDeleteCoupons;
   const tableColumnCount =
     10 + (canActOnCoupons ? 1 : 0) + (tracedWorkOrder ? 0 : 1);
 
@@ -806,25 +811,46 @@ export default function CouponTracingPage() {
                 onExport={handleExportCsv}
                 disabled={couponTotal === 0}
               />
-              {canActOnCoupons && (
-                  <button
-                    onClick={() => setShowDeleteModal(true)}
-                    title={
-                      selectedCoupons.size > 0
-                        ? "Unscan or delete the selected coupons"
-                        : "Unscan or delete coupons matching the active filters"
-                    }
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition-all"
-                  >
-                    <Eraser className="w-3.5 h-3.5" />
-                    Unscan / Delete
-                    {selectedCoupons.size > 0 && (
-                      <span className="ml-0.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[9px] font-black text-white">
-                        {selectedCoupons.size}
-                      </span>
-                    )}
-                  </button>
-                )}
+              {canUnscanCoupons && (
+                <button
+                  type="button"
+                  onClick={() => setCouponAction("unscan")}
+                  title={
+                    selectedCoupons.size > 0
+                      ? "Unscan the selected coupons"
+                      : "Unscan coupons matching the active filters"
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition-all"
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                  Unscan
+                  {selectedCoupons.size > 0 && (
+                    <span className="ml-0.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[9px] font-black text-white">
+                      {selectedCoupons.size}
+                    </span>
+                  )}
+                </button>
+              )}
+              {canDeleteCoupons && (
+                <button
+                  type="button"
+                  onClick={() => setCouponAction("delete")}
+                  title={
+                    selectedCoupons.size > 0
+                      ? "Delete the selected coupons (unscanned only)"
+                      : "Delete coupons matching the active filters (unscanned only)"
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 transition-all"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                  {selectedCoupons.size > 0 && (
+                    <span className="ml-0.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-black text-white">
+                      {selectedCoupons.size}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -1320,7 +1346,7 @@ export default function CouponTracingPage() {
                     />
                   </label>
 
-                  {/* Same Tenure picker as Reports; matches on scan date. */}
+                  {/* Same Tenure picker as Reports; scanned coupons match on scan date, unscanned ones on generation date. */}
                   <div className="space-y-1.5 sm:col-span-2">
                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                       Tenure / Scan Date
@@ -1383,15 +1409,16 @@ export default function CouponTracingPage() {
           }}
         />
 
-        {showDeleteModal && (
+        {couponAction && (
           <UnscanOrDeleteCouponModal
+            action={couponAction}
             filters={couponActionFilters}
             department={department}
             submitUnscan={submitUnscanCoupons}
             submitDelete={submitDeleteCoupons}
-            onClose={() => setShowDeleteModal(false)}
+            onClose={() => setCouponAction(null)}
             onDone={() => {
-              setShowDeleteModal(false);
+              setCouponAction(null);
               setSelectedCoupons(new Set());
               fetchCoupons(couponPage);
             }}

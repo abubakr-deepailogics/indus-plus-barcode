@@ -27,6 +27,11 @@ import {
   findDummyEmployeesByCodes,
 } from "@/features/dummy-employees/services/dummy-employees.service";
 import { compareSectionOrder } from "@/lib/section-order";
+import { deriveWorkOrderPayment } from "../utils/work-order-payment";
+import {
+  fetchStyleBulletinTotalsByWorkOrder,
+  type StyleBulletinTotals,
+} from "@/features/order-style-bulletin/services/style-bulletin-totals.service";
 
 // Server-only: builds the report summary for /api/reports/summary. Kept out
 // of the route handler per the "route files stay thin" convention — this is
@@ -83,38 +88,6 @@ function buildInClause(
       return `@${prefix}${i}`;
     })
     .join(", ");
-}
-
-// Order Qty is a per-work-order constant (repeated on every cut-detail row),
-// not scanned/derived — same source and MAX()-per-WO approach as washQtyByWo
-// in finance-report.service.ts. Returns null for a work order with no
-// cut-detail snapshot row rather than defaulting to 0, so the UI can show
-// "—" instead of an inaccurate zero.
-async function fetchOrderQtyByWorkOrder(
-  workOrders: string[],
-  department: CouponDepartment,
-): Promise<Map<string, number>> {
-  const map = new Map<string, number>();
-  if (workOrders.length === 0) return map;
-
-  const pitPool = await getPool("pitSystem");
-  for (const batch of chunk(workOrders, IN_LIST_CHUNK_SIZE)) {
-    const req = pitPool.request().input("department", sql.NVarChar, department);
-    const inClause = buildInClause(req, "wo", batch);
-    const result = await req.query(`
-      SELECT [Work Order #] AS WorkOrder, MAX([Order Qty After % Add]) AS OrderQty
-      FROM ${CUT_DETAIL_SNAPSHOT_TABLE}
-      WHERE IsDeleted = 0 AND Department = @department AND [Work Order #] IN (${inClause})
-      GROUP BY [Work Order #]
-    `);
-    for (const row of result.recordset as {
-      WorkOrder: string;
-      OrderQty: number | null;
-    }[]) {
-      if (row.OrderQty != null) map.set(row.WorkOrder, Number(row.OrderQty));
-    }
-  }
-  return map;
 }
 
 async function fetchIndusPlusBundleQtyByWorkOrder(
@@ -306,6 +279,110 @@ async function fetchBundleQtyByWorkOrder(
     }
   }
   return map;
+}
+
+// Enriches coupons with qty/rate/incentive (enrichCouponRows) and zeroes the
+// money of dummy (tracing) employees: a dummy card records the same coupon
+// trail as a real employee, but can never affect earnings or incentive
+// amounts in any standard report. The single pricing path for every coupon
+// this builder values, so all figures agree.
+async function priceCoupons<
+  T extends {
+    WorkOrder: string;
+    BundleNo: string;
+    OpNo: string;
+    EmployeeCode: string;
+  },
+>(rows: T[], department: CouponDepartment) {
+  const raw = await enrichCouponRows(rows, department);
+  const dummyEmployees = await findDummyEmployeesByCodes([
+    ...new Set(raw.map((row) => row.EmployeeCode).filter(Boolean)),
+  ]);
+  const priced = raw.map((row) =>
+    dummyEmployees.has(row.EmployeeCode)
+      ? { ...row, Rate: 0, Incentive: 0, Value: 0 }
+      : row,
+  );
+  return { priced, dummyEmployees };
+}
+
+// A priced coupon's money fields, as priceCoupons returns them.
+interface PricedCoupon {
+  CouponCode: string;
+  WorkOrder: string;
+  WageId?: number | null;
+  Qty: unknown;
+  Rate: unknown;
+  Incentive: unknown;
+}
+
+interface WorkOrderPayments {
+  paidClaim: number;
+  paidOpInc: number;
+  pendingClaim: number;
+  pendingOpInc: number;
+}
+
+async function fetchWorkOrderPayments(
+  workOrders: string[],
+  department: CouponDepartment,
+  rangeCoupons: PricedCoupon[],
+): Promise<Map<string, WorkOrderPayments>> {
+  const result = new Map<string, WorkOrderPayments>();
+  if (workOrders.length === 0) return result;
+  const entry = (wo: string) => {
+    let e = result.get(wo);
+    if (!e) {
+      e = { paidClaim: 0, paidOpInc: 0, pendingClaim: 0, pendingOpInc: 0 };
+      result.set(wo, e);
+    }
+    return e;
+  };
+
+  const pool = await getPool("pitSystem");
+  const batches = chunk(workOrders, IN_LIST_CHUNK_SIZE);
+
+  const fetchPaid = async () => {
+    for (const batch of batches) {
+      const req = pool.request().input("department", sql.NVarChar, department);
+      const inClause = buildInClause(req, "wo", batch);
+      const paid = await req.query(`
+        SELECT r.WorkOrder,
+          SUM(r.Qty * ISNULL(r.Rate, 0)) AS Claim,
+          SUM(r.Qty * r.Incentive) AS OpInc
+        FROM dbo.EmployeeWageRows AS r
+        INNER JOIN dbo.EmployeeWages AS w ON w.WageId = r.WageId
+        WHERE w.Department = @department AND r.WorkOrder IN (${inClause})
+        GROUP BY r.WorkOrder
+      `);
+      for (const row of paid.recordset as {
+        WorkOrder: string;
+        Claim: number | null;
+        OpInc: number | null;
+      }[]) {
+        const e = entry(row.WorkOrder);
+        e.paidClaim += Number(row.Claim) || 0;
+        e.paidOpInc += Number(row.OpInc) || 0;
+      }
+    }
+  };
+
+  // Current = the report's own coupons (already scoped to the selected date
+  // range) that are not in any wage yet. Paid coupons are counted once, in
+  // Previous Paid, so the two never overlap.
+  for (const row of rangeCoupons) {
+    if (row.WageId != null) continue;
+    // Unpriced coupons (no qty or rate found) carry no money — same rule as
+    // Value = null in the rest of the report.
+    if (row.Qty == null || row.Rate == null) continue;
+    const qty = Number(row.Qty) || 0;
+    const e = entry(row.WorkOrder);
+    e.pendingClaim += qty * (Number(row.Rate) || 0);
+    e.pendingOpInc += qty * (Number(row.Incentive) || 0);
+  }
+
+  await fetchPaid();
+  return result;
 }
 
 // Every distinct Operation Code belonging to the given section, from the
@@ -577,22 +654,25 @@ export async function buildReportSummary(
   ]);
 
   const rows = couponResult.recordset as RawCouponRow[];
-  const rawEnriched = await enrichCouponRows(rows, department);
-  const dummyEmployees = await findDummyEmployeesByCodes([
-    ...new Set(rawEnriched.map((row) => row.EmployeeCode).filter(Boolean)),
-  ]);
-  // A dummy card records the same coupon trail as a real employee, but can
-  // never affect earnings or incentive amounts in any standard report.
-  const enriched = rawEnriched.map((row) =>
-    dummyEmployees.has(row.EmployeeCode)
-      ? { ...row, Rate: 0, Incentive: 0, Value: 0 }
-      : row,
+  const { priced: enriched, dummyEmployees } = await priceCoupons(
+    rows,
+    department,
   );
 
   const distinctWorkOrders = [...new Set(enriched.map((row) => row.WorkOrder))];
-  const [orderQtyByWo, bundleQtyByWo] = await Promise.all([
-    fetchOrderQtyByWorkOrder(distinctWorkOrders, department),
+  // The Work Order tab's header totals (Style Bulletin) and payment columns
+  // (read from the wage ledger) are only shown in Work Order mode. Every
+  // other mode — including wage creation (buildWageData) — skips these
+  // lookups, so it runs exactly the queries it always did.
+  const isWorkOrderMode = mode === "workOrder";
+  const [bulletinTotalsByWo, bundleQtyByWo, paymentsByWo] = await Promise.all([
+    isWorkOrderMode
+      ? fetchStyleBulletinTotalsByWorkOrder(distinctWorkOrders, department)
+      : new Map<string, StyleBulletinTotals>(),
     fetchBundleQtyByWorkOrder(distinctWorkOrders, department),
+    isWorkOrderMode
+      ? fetchWorkOrderPayments(distinctWorkOrders, department, enriched)
+      : new Map<string, WorkOrderPayments>(),
   ]);
 
   // Employee display names for the breakdown + coupon trail — one batch
@@ -646,8 +726,6 @@ export async function buildReportSummary(
     string,
     WorkOrderReportItem & {
       operations: Set<string>;
-      operationRates: Map<string, number>;
-      operationIncentives: Map<string, number>;
     }
   >();
   const empMap = new Map<
@@ -722,16 +800,25 @@ export async function buildReportSummary(
         couponCount: 1,
         totalQty: producedQty,
         bundleQty: null, // resolved from bundleQtyByWo in the final projection below
-        orderQty: null, // resolved from orderQtyByWo in the final projection below
+        // Header totals and payment columns below are resolved in the final
+        // projection (bulletinTotalsByWo / paymentsByWo).
+        orderQty: null,
         totalSam: (qty || 0) * (smv || 0),
         totalAmount: val || 0,
         operationsCount: 0,
-        pieceRate: null, // resolved from operationRates in the final projection below
-        plan: null, // resolved from pieceRate * bundleQty in the final projection below
+        pieceRate: null,
+        plan: null,
         incentive: null,
+        samPerPiece: null,
+        previousPaid: 0,
+        currentClaim: 0,
+        totalClaim: 0,
+        opInc: 0,
+        total: 0,
+        balance: null,
+        qtyProduced: null,
+        minutesProduced: null,
         operations: new Set([opCode]),
-        operationRates: new Map(rate != null ? [[opCode, rate]] : []),
-        operationIncentives: new Map([[opCode, incentive]]),
       });
     } else {
       existingWo.couponCount += 1;
@@ -739,12 +826,6 @@ export async function buildReportSummary(
       existingWo.totalSam += (qty || 0) * (smv || 0);
       existingWo.totalAmount += val || 0;
       existingWo.operations.add(opCode);
-      if (rate != null && !existingWo.operationRates.has(opCode)) {
-        existingWo.operationRates.set(opCode, rate);
-      }
-      if (!existingWo.operationIncentives.has(opCode)) {
-        existingWo.operationIncentives.set(opCode, incentive);
-      }
     }
 
     // Aggregate Section (per work order — the same section name can appear
@@ -856,22 +937,30 @@ export async function buildReportSummary(
     .sort((a, b) => b.totalAmount - a.totalAmount);
   const workOrders = Array.from(woMap.values())
     .map((w) => {
-      const orderQty = orderQtyByWo.get(w.workOrder) ?? null;
       const bundleQty = bundleQtyByWo.get(w.workOrder) ?? null;
-      // Sum of each distinct scanned operation's own piece rate (once per
-      // op code, not per coupon) — NOT the whole department's bulletin
-      // total, so it only reflects operations actually scanned on this WO.
-      const pieceRate =
-        w.operationRates.size > 0
-          ? Array.from(w.operationRates.values()).reduce((a, b) => a + b, 0)
+      // Style Bulletin header figures; null (shown as "—") when missing.
+      const bulletin = bulletinTotalsByWo.get(w.workOrder);
+      const orderQty = bulletin?.orderQty ?? null;
+      const pieceRate = bulletin?.totalRate ?? null;
+      const incentive = bulletin?.totalIncentive ?? null;
+      const samPerPiece = bulletin?.totalSam ?? null;
+      const plan =
+        pieceRate != null && incentive != null && orderQty != null
+          ? (pieceRate + incentive) * orderQty
           : null;
-      const incentive =
-        w.operationIncentives.size > 0
-          ? Array.from(w.operationIncentives.values()).reduce(
-              (a, b) => a + b,
-              0,
-            )
-          : null;
+      // Paid = wage ledger; Current = scanned but not yet in any wage.
+      const pay = paymentsByWo.get(w.workOrder);
+      const previousPaid = pay?.paidClaim ?? 0;
+      const currentClaim = pay?.pendingClaim ?? 0;
+      const opInc = (pay?.paidOpInc ?? 0) + (pay?.pendingOpInc ?? 0);
+      const payment = deriveWorkOrderPayment({
+        pieceRate,
+        samPerPiece,
+        plan,
+        previousPaid,
+        currentClaim,
+        opInc,
+      });
       return {
         workOrder: w.workOrder,
         couponCount: w.couponCount,
@@ -883,10 +972,12 @@ export async function buildReportSummary(
         operationsCount: w.operations.size,
         pieceRate,
         incentive,
-        plan:
-          pieceRate != null && incentive != null && bundleQty != null
-            ? (pieceRate + incentive) * bundleQty
-            : null,
+        plan,
+        samPerPiece,
+        previousPaid,
+        currentClaim,
+        opInc,
+        ...payment,
       };
     })
     .sort((a, b) => b.totalAmount - a.totalAmount);

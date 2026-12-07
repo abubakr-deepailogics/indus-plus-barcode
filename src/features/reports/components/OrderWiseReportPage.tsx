@@ -53,10 +53,6 @@ export function OrderWiseReportPage() {
     if (!data?.rows?.length) return null;
     return {
       washQty: data.rows.reduce((sum, r) => sum + (r.washQty ?? 0), 0),
-      totalIncentive: data.rows.reduce(
-        (sum, r) => sum + (r.totalIncentive ?? 0),
-        0,
-      ),
       plan: data.rows.reduce((sum, r) => sum + (r.plan ?? 0), 0),
       previousPaid: data.rows.reduce(
         (sum, r) => sum + (r.previousPaid ?? 0),
@@ -301,7 +297,7 @@ export function OrderWiseReportPage() {
                       —
                     </td>
                     <td className="py-2 px-2 text-right border-r border-slate-300">
-                      {formatAmount(totals.totalIncentive)}
+                      —
                     </td>
                     <td className="py-2 px-2 text-right border-r border-slate-300">
                       —

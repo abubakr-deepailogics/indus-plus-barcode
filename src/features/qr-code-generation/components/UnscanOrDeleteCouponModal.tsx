@@ -28,6 +28,9 @@ export type CouponActionFilters = {
   couponCodes: string[];
 };
 
+// Which button opened the modal. Each one only ever runs its own route.
+export type CouponAction = "unscan" | "delete";
+
 interface UnscanOrDeleteResult {
   unscannedCount: number;
   deletedCount: number;
@@ -41,6 +44,7 @@ interface MatchCounts {
 }
 
 interface UnscanOrDeleteCouponModalProps {
+  action: CouponAction;
   filters: CouponActionFilters;
   department: CouponDepartment;
   onClose: () => void;
@@ -99,7 +103,7 @@ function filterEntries(filters: CouponActionFilters) {
     const from = filters.scannedFrom || filters.scannedTo;
     const to = filters.scannedTo || filters.scannedFrom;
     entries.push({
-      label: "Scan date",
+      label: "Tenure",
       value: from === to ? from : `${from} - ${to}`,
     });
   }
@@ -107,6 +111,7 @@ function filterEntries(filters: CouponActionFilters) {
 }
 
 export function UnscanOrDeleteCouponModal({
+  action,
   filters,
   department,
   onClose,
@@ -188,16 +193,31 @@ export function UnscanOrDeleteCouponModal({
     };
   }, [filters, department]);
 
+  // Same rules as the old single button, split by which button was pressed:
+  //   Unscan → unscans the scanned matches (not-scanned ones are untouched).
+  //   Delete → only when NONE of the matches is scanned; a scanned coupon
+  //            must be unscanned first, exactly as before.
+  // Anything else is blocked with a message and no action button.
   const confirmAction: "unscan" | "delete" | "unscan_then_delete" | null =
     matchCounts
-      ? matchCounts.scannedCount > 0 && matchCounts.unscannedCount === 0
-        ? "unscan"
+      ? action === "unscan"
+        ? matchCounts.scannedCount > 0
+          ? matchCounts.unscannedCount > 0
+            ? "unscan_then_delete"
+            : "unscan"
+          : null
         : matchCounts.unscannedCount > 0 && matchCounts.scannedCount === 0
           ? "delete"
-          : matchCounts.scannedCount > 0 && matchCounts.unscannedCount > 0
-            ? "unscan_then_delete"
-            : null
+          : null
       : null;
+  const blockedMessage =
+    matchCounts && !confirmAction
+      ? action === "unscan"
+        ? `None of the ${matchCounts.totalCount} matching coupon${matchCounts.totalCount === 1 ? " is" : "s are"} scanned, so there is nothing to unscan.`
+        : matchCounts.scannedCount > 0
+          ? `${matchCounts.scannedCount} of the ${matchCounts.totalCount} matching coupon${matchCounts.totalCount === 1 ? " is" : "s are"} still scanned. Scanned coupons cannot be deleted — unscan them first, then delete.`
+          : "No matching coupons to delete."
+      : "";
 
   const handleConfirm = async () => {
     if (!matchCounts || !confirmAction) return;
@@ -243,7 +263,9 @@ export function UnscanOrDeleteCouponModal({
                 ? "Done"
                 : step === "error"
                   ? "Action Failed"
-                  : "Confirm Unscan / Delete"}
+                  : action === "delete"
+                    ? "Confirm Delete"
+                    : "Confirm Unscan"}
             </h3>
           </div>
           {step !== "processing" && (
@@ -359,8 +381,8 @@ export function UnscanOrDeleteCouponModal({
                     <strong className="text-red-600">
                       {matchCounts.unscannedCount} not scanned
                     </strong>
-                    . This click will only unscan the scanned coupons. Run it
-                    again afterward to delete the remaining unscanned coupons.
+                    . This will only unscan the scanned coupons; the not
+                    scanned ones are left as they are.
                   </>
                 )}
               </p>
@@ -395,6 +417,25 @@ export function UnscanOrDeleteCouponModal({
                   )}
                 </button>
               </div>
+            </div>
+          )}
+
+          {step === "confirm" && matchCounts && !confirmAction && (
+            <div className="w-full flex flex-col items-center py-2">
+              <AlertCircle className="w-12 h-12 text-red-500 mb-4" />
+              <h4 className="text-sm font-semibold text-slate-800 mb-2">
+                {action === "delete" ? "Cannot delete" : "Nothing to unscan"}
+              </h4>
+              <p className="text-sm text-slate-800 font-medium mb-5 text-left leading-relaxed">
+                {blockedMessage}
+              </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full bg-white border border-slate-200 text-slate-600 px-4 py-2.5 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
             </div>
           )}
 

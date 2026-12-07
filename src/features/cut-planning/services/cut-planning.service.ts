@@ -5,7 +5,7 @@ import {
   STYLE_CARD_BOM_CONSUMPTION_TABLE,
 } from "@/lib/db";
 import { formatBundleId, lowestFreeSequences } from "./bundle-sequence";
-import { splitShadeCodes } from "./shade-codes";
+import { cutShadeSlots } from "./shade-codes";
 import { DEFAULT_PLY_TYPE, PLY_TYPE_MAX_LENGTH } from "../types";
 import type {
   CutPlanningData,
@@ -597,7 +597,8 @@ export async function generateBundles(
     const totalTransactionQty = available.reduce((sum, item) => sum + item.qty, 0);
     if (totalTransactionQty <= 0) throw new Error("The selected Cut no(s) have no remaining quantity to bundle.");
 
-    const requiredShades = [...new Set(sourceRows.flatMap((row) => splitShadeCodes(row.shade)))];
+    // One entry per shade slot — a repeated shade ("B1-B1") needs two splits.
+    const requiredShades = cutShadeSlots(sourceRows.map((row) => row.shade)).map((slot) => slot.shade);
     const requiresShadeSplit = requiredShades.length > 1;
     const shadeAllocations = (payload.shadeAllocations ?? []).map((allocation) => ({
       shade: String(allocation.shade ?? "").trim().toUpperCase(),
@@ -610,11 +611,13 @@ export async function generateBundles(
       throw new Error(`Shade split is required for shades: ${requiredShades.join(", ")}.`);
     }
     if (isShadeSplit) {
-      const suppliedShades = new Set(shadeAllocations.map((allocation) => allocation.shade));
+      // Same shades with the same repeat counts, in any order.
+      const suppliedShades = shadeAllocations.map((allocation) => allocation.shade).sort();
+      const expectedShades = [...requiredShades].sort();
       const suppliedCutNos = new Set(shadeAllocations.map((allocation) => allocation.cutNo.toLocaleLowerCase()));
       if (
-        shadeAllocations.length !== requiredShades.length ||
-        requiredShades.some((shade) => !suppliedShades.has(shade)) ||
+        suppliedShades.length !== expectedShades.length ||
+        suppliedShades.some((shade, index) => shade !== expectedShades[index]) ||
         shadeAllocations.some((allocation) => allocation.qty <= 0 || !allocation.cutNo) ||
         suppliedCutNos.size !== shadeAllocations.length
       ) {

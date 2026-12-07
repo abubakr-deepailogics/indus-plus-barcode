@@ -18,6 +18,7 @@ import {
   BadgeCheck,
   CheckCircle2,
   Loader2,
+  Undo2,
 } from "lucide-react";
 // import type { PageSetupConfig } from "@/features/barcode-generation/types";
 // import { PageSetupModal } from "@/features/barcode-generation/components/PageSetupModal";
@@ -160,8 +161,13 @@ export default function OpenOrderPage() {
   const [deletingCutNo, setDeletingCutNo] = useState<string | null>(null);
   const [cutDeleteError, setCutDeleteError] = useState("");
   const { user } = useAuth();
+  // One confirm flow for both directions; action picks approve vs unapprove.
   const [pendingApproval, setPendingApproval] = useState<
-    { type: "bundle"; row: CutDetailRow } | { type: "cut"; cutNo: string } | null
+    | ({ action: "approve" | "unapprove" } & (
+        | { type: "bundle"; row: CutDetailRow }
+        | { type: "cut"; cutNo: string }
+      ))
+    | null
   >(null);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState("");
@@ -337,14 +343,33 @@ export default function OpenOrderPage() {
         cell: ({ row }) => (
           <div className="inline-flex items-center gap-1">
           {row.original.IsApproved ? (
-            // Status tag, not a control: approved bundles are already in Coupon Generation.
-            <span
-              title="Approved: available in Coupon Generation"
-              className="inline-flex h-7 w-[5.5rem] items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700"
-            >
-              <BadgeCheck className="size-3.5" />
-              Approved
-            </span>
+            <>
+              {/* Status tag: approved bundles are already in Coupon Generation. */}
+              <span
+                title="Approved: available in Coupon Generation"
+                className="inline-flex h-7 w-[5.5rem] items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700"
+              >
+                <BadgeCheck className="size-3.5" />
+                Approved
+              </span>
+              <button
+                type="button"
+                aria-label={`Unapprove bundle ${row.original.Bundle_Id ?? row.original.RowId}`}
+                title={
+                  Number(row.original.ActiveCouponCount) > 0
+                    ? "Coupons have been generated for this bundle. Delete them first, then unapprove."
+                    : "Unapprove bundle"
+                }
+                disabled={Number(row.original.ActiveCouponCount) > 0}
+                onClick={() => {
+                  setApproveError("");
+                  setPendingApproval({ action: "unapprove", type: "bundle", row: row.original });
+                }}
+                className="inline-flex size-8 items-center justify-center rounded-lg text-amber-600 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Undo2 className="size-4" />
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -352,7 +377,7 @@ export default function OpenOrderPage() {
               title="Approve bundle for Coupon Generation"
               onClick={() => {
                 setApproveError("");
-                setPendingApproval({ type: "bundle", row: row.original });
+                setPendingApproval({ action: "approve", type: "bundle", row: row.original });
               }}
               className="inline-flex h-7 w-[5.5rem] items-center justify-center gap-1 rounded-lg bg-emerald-600 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700"
             >
@@ -360,6 +385,8 @@ export default function OpenOrderPage() {
               Approve
             </button>
           )}
+          {/* Approved bundles must be unapproved before they can be deleted. */}
+          {!row.original.IsApproved && (
           <button
             type="button"
             aria-label={`Delete bundle ${row.original.Bundle_Id ?? row.original.RowId}`}
@@ -373,11 +400,12 @@ export default function OpenOrderPage() {
           >
             <Trash2 className="size-4" />
           </button>
+          )}
           </div>
         ),
         enableSorting: false,
         enableHiding: false,
-        size: 140,
+        size: 176,
       },
     ],
     [deletingBundleRowId],
@@ -440,6 +468,13 @@ export default function OpenOrderPage() {
     () =>
       cutDetails.filter(
         (row) => String(row.Cut ?? "").trim() === selectedCut && !row.IsApproved,
+      ).length,
+    [cutDetails, selectedCut],
+  );
+  const selectedCutApprovedCount = useMemo(
+    () =>
+      cutDetails.filter(
+        (row) => String(row.Cut ?? "").trim() === selectedCut && row.IsApproved,
       ).length,
     [cutDetails, selectedCut],
   );
@@ -1171,6 +1206,8 @@ export default function OpenOrderPage() {
       return;
     }
 
+    const isUnapprove = approval.action === "unapprove";
+    const failureMessage = isUnapprove ? "Unable to unapprove." : "Unable to approve.";
     setApproving(true);
     setApproveError("");
     try {
@@ -1179,27 +1216,29 @@ export default function OpenOrderPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workOrder,
-          approvedBy: user?.email || user?.displayName || "",
+          ...(isUnapprove
+            ? { action: "unapprove" }
+            : { approvedBy: user?.email || user?.displayName || "" }),
           ...(approval.type === "bundle"
             ? { reportRowId: approval.row.RowId }
             : { cutNo: approval.cutNo }),
         }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(data?.error || "Unable to approve.");
+        throw new Error(data?.error || failureMessage);
       }
-      const isApprovedRow = (row: CutDetailRow) =>
+      const isAffectedRow = (row: CutDetailRow) =>
         approval.type === "bundle"
           ? row.RowId === approval.row.RowId
           : String(row.Cut ?? "").trim().toLocaleLowerCase() ===
             approval.cutNo.toLocaleLowerCase();
       setCutDetails((rows) =>
-        rows.map((row) => (isApprovedRow(row) ? { ...row, IsApproved: true } : row)),
+        rows.map((row) => (isAffectedRow(row) ? { ...row, IsApproved: !isUnapprove } : row)),
       );
       setPendingApproval(null);
     } catch (error) {
-      setApproveError(error instanceof Error ? error.message : "Unable to approve.");
+      setApproveError(error instanceof Error ? error.message : failureMessage);
     } finally {
       setApproving(false);
     }
@@ -1351,12 +1390,38 @@ export default function OpenOrderPage() {
                         }
                         onClick={() => {
                           setApproveError("");
-                          setPendingApproval({ type: "cut", cutNo: selectedCut });
+                          setPendingApproval({ action: "approve", type: "cut", cutNo: selectedCut });
                         }}
                         className="bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 py-1.5 px-3 rounded-xl font-bold transition-all shadow-sm cursor-pointer text-xs flex items-center justify-center gap-1.5"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Approve Cut</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !selectedCut ||
+                          selectedCutApprovedCount === 0 ||
+                          selectedCutHasActiveCoupons ||
+                          approving
+                        }
+                        title={
+                          !selectedCut
+                            ? undefined
+                            : selectedCutApprovedCount === 0
+                              ? "No bundle in this Cut is approved"
+                              : selectedCutHasActiveCoupons
+                                ? "Coupons have been generated for this Cut. Delete them first, then unapprove."
+                                : undefined
+                        }
+                        onClick={() => {
+                          setApproveError("");
+                          setPendingApproval({ action: "unapprove", type: "cut", cutNo: selectedCut });
+                        }}
+                        className="bg-white border border-amber-200 hover:bg-amber-50 text-amber-700 disabled:cursor-not-allowed disabled:opacity-50 py-1.5 px-3 rounded-xl font-bold transition-all shadow-sm cursor-pointer text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span>Unapprove Cut</span>
                       </button>
                     </>
                   )}
@@ -1476,12 +1541,34 @@ export default function OpenOrderPage() {
         >
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <h2 id="approve-title" className="text-base font-bold text-slate-900">
-              {pendingApproval.type === "bundle"
-                ? "Approve generated bundle?"
-                : `Approve all bundles for Cut ${pendingApproval.cutNo}?`}
+              {pendingApproval.action === "unapprove"
+                ? pendingApproval.type === "bundle"
+                  ? "Unapprove bundle?"
+                  : `Unapprove all bundles for Cut ${pendingApproval.cutNo}?`
+                : pendingApproval.type === "bundle"
+                  ? "Approve generated bundle?"
+                  : `Approve all bundles for Cut ${pendingApproval.cutNo}?`}
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              {pendingApproval.type === "bundle" ? (
+              {pendingApproval.action === "unapprove" ? (
+                <>
+                  {pendingApproval.type === "bundle" ? (
+                    <>
+                      Bundle <strong>{pendingApproval.row.Bundle_Id}</strong> from Cut{" "}
+                      <strong>{pendingApproval.row.Cut}</strong> will be removed from Coupon
+                      Generation.
+                    </>
+                  ) : (
+                    <>
+                      {selectedCutApprovedCount} approved bundle
+                      {selectedCutApprovedCount === 1 ? "" : "s"} in this Cut will be removed from
+                      Coupon Generation.
+                    </>
+                  )}{" "}
+                  If no bundle of this Work Order stays approved, Coupon Generation switches back
+                  to indus-plus data.
+                </>
+              ) : pendingApproval.type === "bundle" ? (
                 <>
                   Bundle <strong>{pendingApproval.row.Bundle_Id}</strong> from Cut{" "}
                   <strong>{pendingApproval.row.Cut}</strong> will become available in Coupon
@@ -1516,13 +1603,23 @@ export default function OpenOrderPage() {
                 type="button"
                 disabled={approving}
                 onClick={handleApprove}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${
+                  pendingApproval.action === "unapprove"
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : "bg-emerald-600 hover:bg-emerald-700"
+                }`}
               >
-                {approving
-                  ? "Approving…"
-                  : pendingApproval.type === "bundle"
-                    ? "Approve bundle"
-                    : "Approve Cut"}
+                {pendingApproval.action === "unapprove"
+                  ? approving
+                    ? "Unapproving…"
+                    : pendingApproval.type === "bundle"
+                      ? "Unapprove bundle"
+                      : "Unapprove Cut"
+                  : approving
+                    ? "Approving…"
+                    : pendingApproval.type === "bundle"
+                      ? "Approve bundle"
+                      : "Approve Cut"}
               </button>
             </div>
           </div>

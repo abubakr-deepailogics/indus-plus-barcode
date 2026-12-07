@@ -3,9 +3,12 @@ import type {
   DashboardActivity,
   DashboardDepartment,
   DashboardInsights,
+  DepartmentGenerationInsight,
   DepartmentInsight,
+  GenerationInsight,
   WorkOrderInsight,
 } from "@/features/dashboard/types";
+import { WORK_ORDER_DETAIL_LIMIT } from "@/features/dashboard/constants";
 import { withRoute } from "@/lib/logger/with-route";
 
 export const dynamic = "force-dynamic";
@@ -151,7 +154,9 @@ export const GET = withRoute(async function GET(request: Request) {
         ORDER BY Dates.ScanDate
         OPTION (MAXRECURSION 366);
 
-        SELECT TOP (6)
+        -- Every active work order (capped) — the first six feed the
+        -- work-order widgets, the full list feeds the metric-card details.
+        SELECT TOP (${WORK_ORDER_DETAIL_LIMIT})
           coupons.Department,
           coupons.WorkOrder,
           COUNT(*) AS GeneratedCoupons,
@@ -179,9 +184,66 @@ export const GET = withRoute(async function GET(request: Request) {
         SELECT TOP (6) Id, ActivityType, Department, WorkOrder, CouponCount, OccurredAt
         FROM Activities
         ORDER BY OccurredAt DESC;
+
+        -- Generation flow: coupons generated (InsertedAt) in the tenure, with
+        -- their current scan state. Independent of the scan population above.
+        CREATE TABLE #GeneratedCoupons (
+          Department NVARCHAR(50) NULL,
+          WorkOrder NVARCHAR(100) NULL,
+          IsScanned BIT NULL,
+          InsertedAt DATETIME2 NOT NULL
+        );
+
+        INSERT INTO #GeneratedCoupons (Department, WorkOrder, IsScanned, InsertedAt)
+        SELECT Department, WorkOrder, IsScanned, InsertedAt
+        FROM dbo.QrCode_Coupon
+        WHERE IsDeleted = 0
+          AND Department IN ('sewing', 'washing', 'finishing')
+          AND InsertedAt >= @from
+          AND InsertedAt < @rangeEnd;
+
+        SELECT
+          Department,
+          COUNT(*) AS GeneratedCoupons,
+          SUM(CASE WHEN IsScanned = 1 THEN 1 ELSE 0 END) AS ScannedCoupons,
+          COUNT(DISTINCT WorkOrder) AS WorkOrders
+        FROM #GeneratedCoupons
+        GROUP BY Department;
+
+        WITH GenerationDates AS (
+          SELECT CAST(@from AS DATE) AS GenerationDate
+          UNION ALL
+          SELECT DATEADD(day, 1, GenerationDate)
+          FROM GenerationDates
+          WHERE GenerationDate < CAST(@to AS DATE)
+        )
+        SELECT
+          GenerationDates.GenerationDate,
+          SUM(CASE WHEN generated.Department = 'sewing' THEN 1 ELSE 0 END) AS Sewing,
+          SUM(CASE WHEN generated.Department = 'washing' THEN 1 ELSE 0 END) AS Washing,
+          SUM(CASE WHEN generated.Department = 'finishing' THEN 1 ELSE 0 END) AS Finishing
+        FROM GenerationDates
+        LEFT JOIN #GeneratedCoupons AS generated
+          ON generated.InsertedAt >= GenerationDates.GenerationDate
+          AND generated.InsertedAt < DATEADD(day, 1, GenerationDates.GenerationDate)
+        GROUP BY GenerationDates.GenerationDate
+        ORDER BY GenerationDates.GenerationDate
+        OPTION (MAXRECURSION 366);
+
+        SELECT TOP (6)
+          Department,
+          WorkOrder,
+          COUNT(*) AS CouponCount,
+          MAX(InsertedAt) AS OccurredAt
+        FROM #GeneratedCoupons
+        GROUP BY Department, WorkOrder
+        ORDER BY MAX(InsertedAt) DESC;
       `);
 
-    const [totals = [], departmentRows = [], completedRows = [], dailyRows = [], workOrderRows = [], activityRows = []] = result.recordsets as DbRow[][];
+    const [
+      totals = [], departmentRows = [], completedRows = [], dailyRows = [], workOrderRows = [], activityRows = [],
+      generationDepartmentRows = [], generationDailyRows = [], generationRecentRows = [],
+    ] = result.recordsets as DbRow[][];
     const totalsRow = totals[0] ?? {};
     const generatedCoupons = numberValue(totalsRow.GeneratedCoupons);
     const scannedCoupons = numberValue(totalsRow.ScannedCoupons);
@@ -201,7 +263,7 @@ export const GET = withRoute(async function GET(request: Request) {
       };
     });
 
-    const workOrders: WorkOrderInsight[] = workOrderRows.flatMap((row) => {
+    const workOrderDetails: WorkOrderInsight[] = workOrderRows.flatMap((row) => {
       if (!isDepartment(row.Department)) return [];
       const generated = numberValue(row.GeneratedCoupons);
       const scanned = numberValue(row.ScannedCoupons);
@@ -215,6 +277,49 @@ export const GET = withRoute(async function GET(request: Request) {
         completionRate: generated === 0 ? 0 : Math.round((scanned / generated) * 100),
       }];
     });
+
+    const workOrders = workOrderDetails.slice(0, 6);
+
+    const generationDepartments: DepartmentGenerationInsight[] = DEPARTMENTS.map((department) => {
+      const row = generationDepartmentRows.find((item) => item.Department === department) ?? {};
+      const generated = numberValue(row.GeneratedCoupons);
+      const scanned = numberValue(row.ScannedCoupons);
+      return {
+        department,
+        generatedCoupons: generated,
+        scannedCoupons: scanned,
+        pendingCoupons: Math.max(0, generated - scanned),
+        workOrders: numberValue(row.WorkOrders),
+      };
+    });
+    const sumGeneration = (key: "generatedCoupons" | "scannedCoupons" | "pendingCoupons" | "workOrders") =>
+      generationDepartments.reduce((sum, item) => sum + item[key], 0);
+
+    const generation: GenerationInsight = {
+      generatedCoupons: sumGeneration("generatedCoupons"),
+      scannedCoupons: sumGeneration("scannedCoupons"),
+      pendingCoupons: sumGeneration("pendingCoupons"),
+      workOrders: sumGeneration("workOrders"),
+      departments: generationDepartments,
+      daily: generationDailyRows.map((row) => ({
+        date: dateValue(row.GenerationDate),
+        sewing: numberValue(row.Sewing),
+        washing: numberValue(row.Washing),
+        finishing: numberValue(row.Finishing),
+      })),
+      recent: generationRecentRows.flatMap((row) => {
+        if (!isDepartment(row.Department)) return [];
+        const workOrder = String(row.WorkOrder ?? "");
+        return [{
+          id: `generation-${row.Department}-${workOrder}`,
+          type: "generation" as const,
+          department: row.Department,
+          workOrder,
+          couponCount: numberValue(row.CouponCount),
+          occurredAt: dateValue(row.OccurredAt),
+        }];
+      }),
+    };
 
     const recentActivities: DashboardActivity[] = activityRows.flatMap((row) => {
       if (!isDepartment(row.Department) || (row.ActivityType !== "scan" && row.ActivityType !== "generation")) return [];
@@ -249,6 +354,8 @@ export const GET = withRoute(async function GET(request: Request) {
       })),
       workOrders,
       recentActivities,
+      workOrderDetails,
+      generation,
     };
 
     return Response.json(data);

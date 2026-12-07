@@ -61,7 +61,8 @@ export interface CorReportBundleRow {
   color: string;
   shade: string;
   shrinkage: string;
-  markerPlies: number | null;
+  // Cut Planning's Marker No for this cut (not its plies).
+  markerNo: string;
   bundleQty: number;
   // Piece numbers this bundle covers. Numbering runs on across bundles of the
   // same cut + inseam + size + shade (see assignSerialRanges).
@@ -96,9 +97,12 @@ function sortedCuts(rows: CorReportBundleRow[]): string[] {
 // Plain-form layout matching the client's own "Cut Order Report" (IPL-CQR-
 // 04-34): a bordered header block (W/O, Style, P/O / Buyer, Fabric / Will
 // Cut Qty, Wash), then every Cut as its own 3-column group — Label | Value |
-// Marker — repeating Cut#/Shrk/Shade/Inseam rows, followed by a bordered
-// B#/SIZE/UNIQUE N#/PCS/FAULT bundle table. Groups sit side by side across
-// the page, same as the original's column layout, wrapping as needed.
+// Marker — repeating Cut#/Shrk/Shade rows, followed by a bordered
+// B#/INSEAM/SIZE/UNIQUE N#/PCS/FAULT bundle table. Inseam is per bundle, not
+// per cut: one Cut can span several inseams (one Cut Planning row each), so a
+// single header value would mislabel the other inseams' bundles.
+// Groups sit side by side across the page, wrapping as needed.
+const GROUP_HEADER_ROWS = 3;
 const GROUP_WIDTH = 210;
 const GROUP_GAP = 10;
 const GROUP_ROW_HEIGHT = 13;
@@ -109,10 +113,11 @@ const VALUE_WIDTH = GROUP_WIDTH - LABEL_WIDTH - MARKER_WIDTH;
 
 const DETAIL_COLS = [
   { label: "B#", width: 22 },
-  { label: "SIZE", width: 44 },
+  { label: "INSEAM", width: 32 },
+  { label: "SIZE", width: 36 },
   { label: "UNIQUE N#", width: 56 },
-  { label: "PCS", width: 28 },
-  { label: "FAULT", width: GROUP_WIDTH - 22 - 44 - 56 - 28 },
+  { label: "PCS", width: 26 },
+  { label: "FAULT", width: GROUP_WIDTH - 22 - 36 - 32 - 56 - 26 },
 ];
 
 function drawCutGroup(
@@ -128,9 +133,8 @@ function drawCutGroup(
 
   const groupRows: Array<[string, string, string]> = [
     ["Cut #", cutNo, "MARKER"],
-    ["Shrk", first.shrinkage || "—", String(first.markerPlies ?? "—")],
+    ["Shrk", first.shrinkage || "—", first.markerNo || "—"],
     ["Shade", first.shade || "—", ""],
-    ["Inseam", first.inseam || "—", ""],
   ];
   groupRows.forEach(([label, value, marker], index) => {
     const rowY = y + index * GROUP_ROW_HEIGHT;
@@ -155,7 +159,7 @@ function drawCutGroup(
 
   cutRows.forEach((row, index) => {
     const rowY = detailTop + DETAIL_ROW_HEIGHT * (index + 1);
-    const values = [String(index + 1), row.size || "—", serialRangeLabel(row), String(row.bundleQty), ""];
+    const values = [String(index + 1), row.inseam || "—", row.size || "—", serialRangeLabel(row), String(row.bundleQty), ""];
     let cx = x;
     DETAIL_COLS.forEach((col, colIndex) => {
       doc.rect(cx, rowY, col.width, DETAIL_ROW_HEIGHT).stroke();
@@ -245,7 +249,7 @@ export async function generateCorSheetPdf(
   for (let i = 0; i < cutNos.length; i += groupsPerRow) {
     const rowCuts = cutNos.slice(i, i + groupsPerRow);
     const maxBundles = Math.max(...rowCuts.map((cutNo) => rowsByCut.get(cutNo)!.length));
-    const blockHeight = 4 * GROUP_ROW_HEIGHT + (maxBundles + 1) * DETAIL_ROW_HEIGHT + GROUP_GAP;
+    const blockHeight = GROUP_HEADER_ROWS * GROUP_ROW_HEIGHT + (maxBundles + 1) * DETAIL_ROW_HEIGHT + GROUP_GAP;
 
     if (doc.y + blockHeight > bottom) {
       doc.addPage();

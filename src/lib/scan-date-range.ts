@@ -1,8 +1,9 @@
-// Scan-date ("tenure") filter shared by Coupon Tracing's list, PDF and
-// Unscan / Delete routes. Dates travel as yyyy-MM-dd calendar days and match
-// on QrCode_Coupon.ScannedAt, the same column and inclusive-day rule the
-// reports use (ScannedAt >= from AND ScannedAt < to + 1 day). Unscanned
-// coupons have no ScannedAt, so any scan-date filter excludes them.
+// Tenure filter shared by Coupon Tracing's list, PDF and Unscan / Delete
+// routes. Dates travel as yyyy-MM-dd calendar days with the reports'
+// inclusive-day rule (col >= from AND col < to + 1 day). A scanned coupon is
+// matched on when it was scanned (ScannedAt); an unscanned one has no
+// ScannedAt, so it's matched on when it was generated (InsertedAt) instead —
+// otherwise "Not scanned" under any tenure would always come back empty.
 
 export interface ScanDateRange {
   scannedFrom?: string;
@@ -37,12 +38,15 @@ export function readScanDateRange(
   return { scannedFrom, scannedTo };
 }
 
-// SQL conditions for a ScannedAt range; the caller binds @scannedFrom and
-// @scannedTo as sql.Date when this returns any conditions.
-export function scanDateConditions(column: string, range: ScanDateRange): string[] {
+// SQL condition for a tenure over dbo.QrCode_Coupon (see the header note);
+// `alias` is the table alias ("" when unaliased). The caller binds
+// @scannedFrom and @scannedTo as sql.Date when this returns any conditions.
+export function couponTenureConditions(alias: string, range: ScanDateRange): string[] {
   if (!range.scannedFrom || !range.scannedTo) return [];
+  const col = (name: string) => (alias ? `${alias}.${name}` : name);
+  const within = (name: string) =>
+    `${col(name)} >= @scannedFrom AND ${col(name)} < DATEADD(day, 1, @scannedTo)`;
   return [
-    `${column} >= @scannedFrom`,
-    `${column} < DATEADD(day, 1, @scannedTo)`,
+    `((${col("IsScanned")} = 1 AND ${within("ScannedAt")}) OR (${col("IsScanned")} = 0 AND ${within("InsertedAt")}))`,
   ];
 }

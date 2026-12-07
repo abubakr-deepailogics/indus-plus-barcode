@@ -8,6 +8,7 @@ import {
 } from "@/features/qr-code-generation/services/coupon-registration.service";
 import { snapshotWorkOrderBulletin } from "@/features/order-style-bulletin/services/style-bulletin-snapshot.service";
 import { saveManualCouponCutDetails } from "@/features/qr-code-generation/services/manual-coupon-cut-detail.service";
+import { hasPieceRate } from "@/features/qr-code-generation/services/piece-rate";
 import {
   findUnapprovedBundleIds,
   hasApprovedBundles,
@@ -76,6 +77,18 @@ export const POST = withRoute(async function POST(request: Request) {
   if (selectedBundles.length === 0 || selectedOperations.length === 0) {
     return Response.json(
       { error: "No bundles or operations selected to generate." },
+      { status: 400 },
+    );
+  }
+  // The page never lists zero-rate operations; refuse them if sent anyway.
+  const zeroRateOpNos = selectedOperations
+    .filter((op) => !hasPieceRate(op.rate))
+    .map((op) => op.opNo);
+  if (zeroRateOpNos.length > 0) {
+    return Response.json(
+      {
+        error: `Operations with Piece Rate 0 don't get coupons: ${zeroRateOpNos.slice(0, 10).join(", ")}${zeroRateOpNos.length > 10 ? ` (+${zeroRateOpNos.length - 10} more)` : ""}.`,
+      },
       { status: 400 },
     );
   }

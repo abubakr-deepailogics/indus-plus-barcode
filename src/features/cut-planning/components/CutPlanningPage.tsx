@@ -26,7 +26,7 @@ import {
 } from "@/components/work-order-search-modal";
 import { useWorkOrderParam } from "@/lib/use-work-order-param";
 import { formatBundleId, lowestFreeSequences } from "@/features/cut-planning/services/bundle-sequence";
-import { splitShadeCodes } from "@/features/cut-planning/services/shade-codes";
+import { cutShadeSlots, defaultSplitCutNo, splitShadeCodes } from "@/features/cut-planning/services/shade-codes";
 import {
   DEFAULT_PLY_TYPE,
   PLY_TYPE_MAX_LENGTH,
@@ -527,21 +527,22 @@ export default function CutPlanningPage() {
       .filter((plan) => plan.cutNo.trim() === selectedBundleCut)
       .map((plan) => plan.markerPlies),
   );
-  const selectedShadeCodes = useMemo(() => [...new Set(plans
+  // One slot per shade entry; a repeated shade ("B1-B1") is its own split.
+  const selectedShadeSlots = useMemo(() => cutShadeSlots(plans
     .filter((plan) => plan.cutNo.trim() === selectedBundleCut)
-    .flatMap((plan) => splitShadeCodes(plan.shade)))], [plans, selectedBundleCut]);
-  const requiresShadeSplit = selectedShadeCodes.length > 1;
+    .map((plan) => plan.shade)), [plans, selectedBundleCut]);
+  const requiresShadeSplit = selectedShadeSlots.length > 1;
   const effectiveShadeQuantities = useMemo(() =>
-    selectedShadeCodes.map((shade) => ({
-      shade,
+    selectedShadeSlots.map((slot) => ({
+      shade: slot.shade,
       quantity: requiresShadeSplit
-        ? numeric(shadeQuantities[shade] ?? "")
+        ? numeric(shadeQuantities[slot.key] ?? "")
         : selectedBundleTotal,
       cutNo: requiresShadeSplit
-        ? (shadeCutNos[shade] ?? `${selectedBundleCut}${shade}`).trim()
+        ? (shadeCutNos[slot.key] ?? defaultSplitCutNo(selectedBundleCut, slot)).trim()
         : selectedBundleCut,
     })),
-  [requiresShadeSplit, selectedBundleCut, selectedBundleTotal, selectedShadeCodes, shadeCutNos, shadeQuantities]);
+  [requiresShadeSplit, selectedBundleCut, selectedBundleTotal, selectedShadeSlots, shadeCutNos, shadeQuantities]);
   const shadePlyTotal = effectiveShadeQuantities.reduce((sum, allocation) => sum + allocation.quantity, 0);
   const hasShadeSplit = requiresShadeSplit;
   const splitCutNamesAreValid = !requiresShadeSplit || (
@@ -2778,7 +2779,7 @@ export default function CutPlanningPage() {
             <div className="contents">{!hasShadeSplit && <label className="text-sm font-medium text-slate-700">Bundle qty<input type="number" min="1" max={selectedMarkerPlies || undefined} step="1" value={bundleQty} onWheel={preventWheelChange} onChange={(event) => { setBundleQty(event.target.value); setShowBundlePreview(false); }} className="bundle-modal-number mt-1 h-9 w-full rounded-lg border border-slate-300 px-2" /></label>}<div className="flex h-9 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3"><span className="text-xs font-semibold text-slate-500">Marker plies</span><span className="text-sm font-bold tabular-nums text-slate-800">{displayNumber(selectedMarkerPlies)}</span></div><div className="flex h-9 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3"><span className="text-xs font-semibold text-slate-500">Cut total</span><span className="text-sm font-bold tabular-nums text-slate-800">{displayNumber(selectedBundleTotal)}</span></div></div></div>
             {!hasShadeSplit && Number(bundleQty) > 0 && !Number.isInteger(Number(bundleQty)) && <p className="mt-2 text-xs font-medium text-rose-700">Bundle qty must be a whole number.</p>}
             {selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies && <p className="mt-2 text-xs font-medium text-rose-700">Bundle qty cannot exceed Marker plies ({displayNumber(selectedMarkerPlies)}).</p>}
-            {requiresShadeSplit && <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"><div className="flex items-center justify-between"><p className="text-sm font-bold text-slate-800">Shade split <span className="font-normal text-rose-700">(required)</span></p><p className={`text-xs font-semibold ${Math.abs(shadePlyTotal - selectedMarkerPlies) < 0.0001 && splitCutNamesAreValid ? "text-emerald-700" : "text-amber-700"}`}>Plies allocated {displayNumber(shadePlyTotal)} / {displayNumber(selectedMarkerPlies)}</p></div><p className="mt-1 text-xs text-slate-600">Each shade is generated under its own Cut No. Review the default names before generating.</p><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{selectedShadeCodes.map((shade) => <div key={shade} className="space-y-2"><label className="block text-xs font-semibold text-slate-600">Shade {shade} · plies<input type="number" min="1" max={selectedMarkerPlies || undefined} step="1" value={shadeQuantities[shade] ?? ""} onWheel={preventWheelChange} onChange={(event) => { setShadeQuantities((current) => ({ ...current, [shade]: event.target.value })); setShowBundlePreview(false); }} className="bundle-modal-number mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" /></label><label className="block text-xs font-semibold text-slate-600">New Cut No.<input type="text" value={shadeCutNos[shade] ?? `${selectedBundleCut}${shade}`} onChange={(event) => { setShadeCutNos((current) => ({ ...current, [shade]: event.target.value })); setShowBundlePreview(false); }} className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm" /></label></div>)}</div>{Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 && <p className="mt-2 text-xs text-amber-700">Shade plies must add up exactly to Marker plies.</p>}{!splitCutNamesAreValid && <p className="mt-2 text-xs text-rose-700">Every shade needs a different Cut No. and at least one ply.</p>}</div>}
+            {requiresShadeSplit && <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"><div className="flex items-center justify-between"><p className="text-sm font-bold text-slate-800">Shade split <span className="font-normal text-rose-700">(required)</span></p><p className={`text-xs font-semibold ${Math.abs(shadePlyTotal - selectedMarkerPlies) < 0.0001 && splitCutNamesAreValid ? "text-emerald-700" : "text-amber-700"}`}>Plies allocated {displayNumber(shadePlyTotal)} / {displayNumber(selectedMarkerPlies)}</p></div><p className="mt-1 text-xs text-slate-600">Each shade is generated under its own Cut No. Review the default names before generating.</p><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{selectedShadeSlots.map((slot) => <div key={slot.key} className="space-y-2"><label className="block text-xs font-semibold text-slate-600">Shade {slot.shade}· plies<input type="number" min="1" max={selectedMarkerPlies || undefined} step="1" value={shadeQuantities[slot.key] ?? ""} onWheel={preventWheelChange} onChange={(event) => { setShadeQuantities((current) => ({ ...current, [slot.key]: event.target.value })); setShowBundlePreview(false); }} className="bundle-modal-number mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" /></label><label className="block text-xs font-semibold text-slate-600">New Cut No.<input type="text" value={shadeCutNos[slot.key] ?? defaultSplitCutNo(selectedBundleCut, slot)} onChange={(event) => { setShadeCutNos((current) => ({ ...current, [slot.key]: event.target.value })); setShowBundlePreview(false); }} className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm" /></label></div>)}</div>{Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 && <p className="mt-2 text-xs text-amber-700">Shade plies must add up exactly to Marker plies.</p>}{!splitCutNamesAreValid && <p className="mt-2 text-xs text-rose-700">Every shade needs a different Cut No. and at least one ply.</p>}</div>}
               </>
             )}
             {showBundlePreview && (

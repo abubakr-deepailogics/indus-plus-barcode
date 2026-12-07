@@ -124,15 +124,17 @@ async function writeCardChildren(
       );
   }
   for (const userId of input.userIds) {
-    // INSERT ... SELECT skips users deleted since the editor loaded, instead
-    // of failing the whole save on a foreign-key error.
+    // A user holds one card at most: joining this card takes them off any
+    // other. INSERT ... SELECT skips users deleted since the editor loaded,
+    // instead of failing the whole save on a foreign-key error.
     await transaction
       .request()
       .input("cardId", sql.Int, cardId)
       .input("userId", sql.Int, userId)
-      .query(
-        "INSERT INTO dbo.PermissionCardUsers (CardId, UserId) SELECT @cardId, UserId FROM dbo.Users WHERE UserId = @userId",
-      );
+      .query(`
+        DELETE FROM dbo.PermissionCardUsers WHERE UserId = @userId AND CardId <> @cardId;
+        INSERT INTO dbo.PermissionCardUsers (CardId, UserId) SELECT @cardId, UserId FROM dbo.Users WHERE UserId = @userId;
+      `);
   }
 }
 

@@ -10,7 +10,7 @@ import { buildCouponCode } from "./coupon-code";
 import type { CouponCard } from "./coupon-pairing.service";
 import type { CouponDepartment } from "@/lib/department-classification";
 import { cutBoundSql, normalizeCutNo } from "@/lib/cut-number";
-import { scanDateConditions } from "@/lib/scan-date-range";
+import { couponTenureConditions } from "@/lib/scan-date-range";
 
 // Number of TVP round trips a registration run is split into — a divisor
 // of the row count, not a fixed row-count-per-chunk. A TVP has no 2100-param
@@ -485,7 +485,7 @@ function applyCouponFilters(
     conditions.push("c.EmployeeCode = @employeeCode");
     request.input("employeeCode", sql.NVarChar, filters.employeeCode);
   }
-  const scanDate = scanDateConditions("c.ScannedAt", filters);
+  const scanDate = couponTenureConditions("c", filters);
   if (scanDate.length > 0) {
     conditions.push(...scanDate);
     request.input("scannedFrom", sql.Date, filters.scannedFrom);

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, FocusEvent } from "react";
-import { FileText, Printer } from "lucide-react";
+import { FileText, Printer, Trash2 } from "lucide-react";
 import { CsvExportButton } from "@/components/ui/csv-export-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { useCouponScanning } from "../hooks/useCouponScanning";
 import { CameraCaptureButton } from "./CameraCaptureButton";
 import { PhotoScanPreviews } from "./PhotoScanPreviews";
@@ -21,7 +22,12 @@ export function ScanningDetailsTable(props: Facade) {
     dismissPhotoPreview,
     isScanning,
     rows,
-    handleRemoveRow,
+    selectedCodes,
+    selectedCount,
+    toggleRowSelected,
+    handleUnscanSelected,
+    handleUnscanAll,
+    isUnscanning,
     totalQty,
     totalRecords,
     totalSam,
@@ -49,6 +55,7 @@ export function ScanningDetailsTable(props: Facade) {
   const isReadyToScan =
     isEmployeeCodeFilled && !!dated && isEmployeePresent === true;
   const scannerDisabled = isScanning || !isReadyToScan;
+  const hasFilledRows = rows.some((row) => row.barCode);
 
   const handleInputBlur = (e: FocusEvent<HTMLInputElement>) => {
     if (!isReadyToScan) return;
@@ -121,6 +128,18 @@ export function ScanningDetailsTable(props: Facade) {
           </h2>
         </div>
         <div className="flex items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={() => void handleUnscanSelected()}
+            disabled={selectedCount === 0 || isUnscanning || isScanning}
+            title="Unscan & remove the ticked rows"
+            className="bg-red-50 border border-red-200 hover:bg-red-100 text-[#ef4444] disabled:opacity-50 disabled:cursor-not-allowed py-1 px-2.5 rounded-lg font-bold transition-all shadow-sm cursor-pointer text-[10px] flex items-center justify-center gap-1.5"
+          >
+            <Trash2 className="w-3 h-3" />
+            <span>
+              {isUnscanning ? "Unscanning…" : `Unscan Selected (${selectedCount})`}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -214,8 +233,25 @@ export function ScanningDetailsTable(props: Facade) {
           <thead>
             {/* Category label row */}
             <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              {/* Select all → unscan & remove every row at once */}
+              <th className="py-1 px-2 border-r border-slate-200 text-center">
+                <label
+                  className="inline-flex items-center gap-1 cursor-pointer text-[9px] uppercase tracking-wider text-[#ef4444]"
+                  title="Unscan & remove all rows"
+                >
+                  <Checkbox
+                    checked={isUnscanning}
+                    disabled={!hasFilledRows || isUnscanning || isScanning}
+                    onCheckedChange={(checked) => {
+                      if (checked) void handleUnscanAll();
+                    }}
+                    aria-label="Unscan and remove all rows"
+                  />
+                  All
+                </label>
+              </th>
               <th
-                colSpan={12}
+                colSpan={11}
                 className="py-1 px-3 border-r border-slate-200"
               ></th>
               <th
@@ -228,7 +264,7 @@ export function ScanningDetailsTable(props: Facade) {
             {/* Main table headers */}
             <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-left">
               <th className="py-1 px-2 border-r border-slate-200 text-center w-[60px] text-[#ef4444] uppercase tracking-wider text-[9px] font-bold">
-                Remove
+                Select
               </th>
               <th className="py-1 px-2 border-r border-slate-200 text-center w-[40px]">
                 #
@@ -341,17 +377,16 @@ export function ScanningDetailsTable(props: Facade) {
                     key={row.index}
                     className="bg-white hover:bg-slate-50/50 border-b border-slate-100 transition-colors"
                   >
-                    {/* Remove row — unscans in DB first if already scanned */}
+                    {/* Select row for "Unscan Selected" (filled rows only) */}
                     <td className="py-1 px-2 border-r border-slate-200 text-center">
-                      <button
-                        onClick={() => handleRemoveRow(row.index)}
-                        title={
-                          row.scanned ? "Unscan & remove row" : "Remove row"
+                      <Checkbox
+                        checked={!!row.barCode && selectedCodes.has(row.barCode)}
+                        disabled={!row.barCode || isUnscanning}
+                        onCheckedChange={(checked) =>
+                          toggleRowSelected(row.barCode, checked === true)
                         }
-                        className="text-[#ef4444] hover:text-[#dc2626] font-bold text-[10px] px-1.5 py-0.5 rounded bg-red-50 hover:bg-red-100 border border-red-100 transition-all cursor-pointer"
-                      >
-                        ✕
-                      </button>
+                        aria-label={`Select coupon ${row.barCode || row.index}`}
+                      />
                     </td>
                     {/* # */}
                     <td className="py-1 px-2 border-r border-slate-200 text-center font-bold text-slate-400">
