@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { addDays, format, startOfDay, subDays } from "date-fns";
-import { AlertCircle, AlertTriangle, Eye, History, RotateCcw } from "lucide-react";
+import { AlertCircle, AlertTriangle, History, RotateCcw } from "lucide-react";
 import { ModulePageHeader } from "@/components/ModulePageHeader";
 import { DateRangePicker, type DateRangeValue } from "@/components/date-range-picker";
 import { DataTable } from "@/components/ui/data-table/data-table";
@@ -111,17 +111,6 @@ export function AuditLogView() {
       enableSorting: false,
       cell: ({ row }) => <ChangesHoverCard row={row.original} />,
     },
-    {
-      id: "view",
-      header: "",
-      size: 70,
-      enableSorting: false,
-      cell: ({ row }) => (
-        <Button size="sm" variant="outline" onClick={() => setOpenId(row.original.auditId)} aria-label="View details">
-          <Eye className="size-3.5" />
-        </Button>
-      ),
-    },
   ], []);
 
   return (
@@ -189,6 +178,7 @@ export function AuditLogView() {
       <DataTable
         columns={columns}
         data={rows}
+        onRowClick={(row) => setOpenId(row.auditId)}
         // Skeleton only on the first load; when paging, keep the old rows until the new ones arrive.
         isLoading={loading && rows.length === 0}
         fillViewport

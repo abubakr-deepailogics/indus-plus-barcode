@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/require-session";
+import { requirePermission } from "@/lib/require-session";
 import { HttpError } from "@/lib/http-error";
 import { withRoute } from "@/lib/logger/with-route";
 import { listAuditLog } from "@/features/audit-log/services/audit-log.service";
@@ -21,9 +21,9 @@ function instant(params: URLSearchParams, name: string): string | undefined {
   return date.toISOString();
 }
 
-// Admin only: the log holds emails and IP addresses.
+// Needs the Audit Log permission (Administration) or admin: the log holds emails and IP addresses.
 export const GET = withRoute(async function GET(request: Request) {
-  await requireAdminSession();
+  await requirePermission("administration", "audit-log", "read");
   const params = new URL(request.url).searchParams;
 
   const filters: AuditLogFilters = {

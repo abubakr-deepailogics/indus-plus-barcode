@@ -38,6 +38,8 @@ interface DataTableProps<TData, TValue> {
   fillViewport?: boolean;
   // With fillViewport: space (px) to leave below the table, e.g. for a pager.
   bottomGap?: number;
+  // Makes every row clickable (pointer cursor; Enter/Space when focused).
+  onRowClick?: (row: TData) => void;
   showColumnsDropdown?: boolean;
   // When provided, renders an "Export" button in the toolbar that downloads
   // the currently filtered/sorted rows (i.e. exactly what's on screen) as CSV.
@@ -56,6 +58,7 @@ export function DataTable<TData, TValue>({
   maxHeight = "max-h-[370px]",
   fillViewport = false,
   bottomGap = 24,
+  onRowClick,
   showColumnsDropdown = true,
   csv,
 }: DataTableProps<TData, TValue>) {
@@ -358,7 +361,19 @@ export function DataTable<TData, TValue>({
                 table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="hover:bg-slate-50 transition-colors border-b border-[#f1f5f9]"
+                    className={`hover:bg-slate-50 transition-colors border-b border-[#f1f5f9] ${onRowClick ? "cursor-pointer focus-visible:outline-none focus-visible:bg-indigo-50/60" : ""}`}
+                    {...(onRowClick && {
+                      tabIndex: 0,
+                      onClick: () => onRowClick(row.original),
+                      onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+                        // Only the row itself, not keys typed in a control inside it.
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onRowClick(row.original);
+                        }
+                      },
+                    })}
                   >
                     {row.getVisibleCells().map((cell) => {
                       const meta = cell.column.columnDef.meta as any;

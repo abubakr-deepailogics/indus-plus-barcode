@@ -55,7 +55,8 @@ export type PageOperation = "create" | "read" | "update" | "delete";
 // User access is granted independently for each production department. Keep
 // this deliberately separate from the UI's broader DepartmentKey (which also
 // contains GDP) because only these three departments have this workflow.
-export type PermissionDepartment = "sewing" | "washing" | "finishing" | "planning";
+// "administration" holds app-wide pages (the Audit Log) that belong to no department.
+export type PermissionDepartment = "sewing" | "washing" | "finishing" | "planning" | "administration";
 
 export type PageKey =
   | "cut-planning"
@@ -69,7 +70,8 @@ export type PageKey =
   | "coupon-tracing-unscan"
   | "rework-coupon"
   | "reports"
-  | "manage-users";
+  | "manage-users"
+  | "audit-log";
 
 export type UserPermission = {
   department: PermissionDepartment;

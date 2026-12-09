@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Droplets,
   Eye,
+  History,
   Layers,
   Paperclip,
   Pencil,
@@ -49,6 +50,7 @@ const PAGE_ICONS: Record<PageKey, LucideIcon> = {
   "rework-coupon": RotateCcw,
   reports: BarChart3,
   "manage-users": Users,
+  "audit-log": History,
 };
 
 const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
@@ -64,6 +66,7 @@ const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
   "rework-coupon": "Create coupons for rework bundles.",
   reports: "View production and wage reports.",
   "manage-users": "Manage user accounts and access.",
+  "audit-log": "See who changed which records, and sign-ins.",
 };
 
 const OPERATION_ICONS: Record<PageOperation, LucideIcon> = {

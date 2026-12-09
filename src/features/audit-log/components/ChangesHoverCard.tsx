@@ -36,7 +36,7 @@ export function ChangesHoverCard({ row }: { row: AuditLogRow }) {
       <HoverCardTrigger
         delay={300}
         closeDelay={150}
-        render={<div tabIndex={0} className="-mx-1 cursor-help rounded-md px-1 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-indigo-300" />}
+        render={<div tabIndex={0} className="-mx-1 rounded-md px-1 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-indigo-300" />}
       >
         <ChangePreview row={row} />
       </HoverCardTrigger>

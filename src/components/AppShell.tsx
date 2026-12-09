@@ -121,8 +121,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { user, logout } = useAuth();
-  const { alert: auditAlert } = useAuditAlert(!!user?.isAdmin);
+  const { user, logout, can } = useAuth();
+  // Admins, or anyone granted Administration > Audit Log > View on a permission card.
+  const canViewAuditLog = !!user && can("audit-log", "read");
+  const { alert: auditAlert } = useAuditAlert(canViewAuditLog);
   const outsideAppBadge = auditAlert && auditAlert.outsideAppChanges > 0 ? (
     <span
       className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold text-white"
@@ -293,7 +295,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               Manage Users
             </Link>
           )}
-          {user?.isAdmin && (
+          {canViewAuditLog && (
             <Link
               href="/audit-log"
               className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
@@ -403,7 +405,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <ChevronRight className="size-3.5" />
             </Link>
           )}
-          {user?.isAdmin && (
+          {canViewAuditLog && (
             <Link
               href="/audit-log"
               onClick={() => setMobileMenuOpen(false)}
