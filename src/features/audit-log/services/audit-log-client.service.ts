@@ -1,4 +1,4 @@
-import type { AuditLogEntry, AuditLogFilters, AuditLogPage } from "../types";
+import type { AuditAlert, AuditLogEntry, AuditLogFilters, AuditLogPage } from "../types";
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -24,5 +24,10 @@ export async function fetchAuditEntry(auditId: string, signal?: AbortSignal): Pr
 
 export async function fetchAuditedTables(): Promise<string[]> {
   const res = await fetch("/api/audit-log/tables", { cache: "no-store" });
+  return parseJsonOrThrow(res);
+}
+
+export async function fetchAuditAlert(): Promise<AuditAlert> {
+  const res = await fetch("/api/audit-log/alerts", { cache: "no-store" });
   return parseJsonOrThrow(res);
 }

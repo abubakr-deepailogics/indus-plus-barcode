@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { useAuditAlert } from "@/features/audit-log/hooks/useAuditAlert";
 import { useDepartment, type DepartmentKey } from "@/lib/department-context";
 import { useWorkOrder } from "@/lib/work-order-context";
 import {
@@ -121,6 +122,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, logout } = useAuth();
+  const auditAlert = useAuditAlert(!!user?.isAdmin);
+  const outsideAppBadge = auditAlert && auditAlert.outsideAppChanges > 0 ? (
+    <span
+      className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold text-white"
+      title={`${auditAlert.outsideAppChanges} change(s) made outside the app in the last ${auditAlert.windowDays} days`}
+    >
+      {auditAlert.outsideAppChanges > 99 ? "99+" : auditAlert.outsideAppChanges}
+    </span>
+  ) : null;
   const router = useRouter();
   const { department, setDepartment, departments } = useDepartment();
   const { workOrder } = useWorkOrder();
@@ -290,6 +300,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             >
               <History className="size-3.5" />
               Audit Log
+              {outsideAppBadge}
             </Link>
           )}
           {/* User Profile */}
@@ -401,6 +412,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <span className="flex items-center gap-2">
                 <History className="size-3.5" />
                 Audit Log
+                {outsideAppBadge}
               </span>
               <ChevronRight className="size-3.5" />
             </Link>

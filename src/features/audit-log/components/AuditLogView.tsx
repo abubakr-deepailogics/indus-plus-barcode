@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { addDays, format, startOfDay, subDays } from "date-fns";
-import { AlertCircle, Eye, History, RotateCcw } from "lucide-react";
+import { AlertCircle, AlertTriangle, Eye, History, RotateCcw } from "lucide-react";
 import { ModulePageHeader } from "@/components/ModulePageHeader";
 import { DateRangePicker, type DateRangeValue } from "@/components/date-range-picker";
 import { DataTable } from "@/components/ui/data-table/data-table";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuditAlert } from "../hooks/useAuditAlert";
 import { useAuditLog } from "../hooks/useAuditLog";
 import type { AuditLogFilters, AuditLogRow } from "../types";
 import { ACTION_OPTIONS, actionLabel, actionTone, changedByLabel } from "./audit-labels";
@@ -51,6 +52,17 @@ export function AuditLogView() {
   }), [range, table, action, debouncedUser, debouncedRecordId, outsideApp]);
 
   const { rows, nextBefore, loading, loadingMore, error, tables, reload, loadMore } = useAuditLog(filters);
+  const alert = useAuditAlert(true);
+
+  const showOutsideAppChanges = () => {
+    if (!alert) return;
+    setRange({ from: new Date(alert.since), to: new Date() });
+    setTable(ALL);
+    setAction(ALL);
+    setUser("");
+    setRecordId("");
+    setOutsideApp(true);
+  };
 
   const columns = useMemo<ColumnDef<AuditLogRow>[]>(() => [
     {
@@ -143,6 +155,17 @@ export function AuditLogView() {
           Changed outside the app only
         </label>
       </section>
+
+      {alert && alert.outsideAppChanges > 0 && !outsideApp && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" />
+            {alert.outsideAppChanges} change{alert.outsideAppChanges === 1 ? " was" : "s were"} made directly in the database
+            (not through the app) in the last {alert.windowDays} days.
+          </span>
+          <Button size="sm" variant="outline" onClick={showOutsideAppChanges}>Show them</Button>
+        </div>
+      )}
 
       {error && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

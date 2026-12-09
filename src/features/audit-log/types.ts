@@ -40,3 +40,10 @@ export type AuditLogEntry = AuditLogRow & {
   /** Created: every column. Updated: only the columns that changed. Deleted: every column. Auth: the event details. */
   changes: AuditChange[];
 };
+
+export type AuditAlert = {
+  /** Row changes with no app user (SSMS, scripts) within the window. */
+  outsideAppChanges: number;
+  windowDays: number;
+  since: string; // ISO
+};

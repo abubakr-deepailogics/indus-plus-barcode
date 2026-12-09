@@ -51,3 +51,6 @@ __pycache__/
 
 # Server error logs (src/lib/logger)
 /logs/
+
+# Env documentation is safe to commit
+!.env.local.example

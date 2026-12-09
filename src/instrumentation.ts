@@ -7,6 +7,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { registerProcessHandlers } = await import("@/lib/logger/process");
   registerProcessHandlers();
+  // Nightly audit log retention + "changed outside the app" warning.
+  const { scheduleAuditMaintenance } = await import("@/features/audit-log/services/audit-maintenance.service");
+  scheduleAuditMaintenance();
 }
 
 // Errors Next.js catches itself: Server Component render failures, server

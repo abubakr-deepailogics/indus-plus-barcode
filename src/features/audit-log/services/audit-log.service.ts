@@ -123,6 +123,30 @@ export async function getAuditEntry(auditId: string): Promise<AuditLogEntry | nu
   }
 }
 
+/**
+ * Row changes with no app user since `since`: made in SSMS, by a script or an
+ * import, not through the app. Grouped by table and SQL login for the alert.
+ */
+export async function summarizeOutsideAppChanges(since: Date): Promise<{ total: number; groups: { tableName: string; dbLogin: string; count: number }[] }> {
+  const pool = await getPool("pitSystem");
+  try {
+    const result = await pool
+      .request()
+      .input("since", sql.DateTime2, since)
+      .query<{ TableName: string; DbLogin: string; Count: number }>(`
+        SELECT TableName, DbLogin, COUNT(*) AS Count
+        FROM dbo.AuditLog
+        WHERE ChangedAt >= @since AND UserId IS NULL AND TableName <> N'Auth'
+        GROUP BY TableName, DbLogin
+        ORDER BY COUNT(*) DESC
+      `);
+    const groups = result.recordset.map((r) => ({ tableName: r.TableName, dbLogin: r.DbLogin, count: r.Count }));
+    return { total: groups.reduce((sum, g) => sum + g.count, 0), groups };
+  } catch (err) {
+    rethrowIfNotSetUp(err);
+  }
+}
+
 /** Tables that currently have an audit trigger, plus "Auth" for sign-in events. */
 export async function listAuditedTables(): Promise<string[]> {
   const pool = await getPool("pitSystem");
