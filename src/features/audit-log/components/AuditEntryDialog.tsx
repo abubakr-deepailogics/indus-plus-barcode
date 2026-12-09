@@ -6,12 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { fetchAuditEntry } from "../services/audit-log-client.service";
 import type { AuditLogEntry } from "../types";
 import { actionLabel, changedByLabel } from "./audit-labels";
-
-function formatValue(value: unknown) {
-  if (value === undefined) return <span className="text-slate-300">—</span>;
-  if (value === null) return <span className="italic text-slate-400">empty</span>;
-  return <span className="break-all">{typeof value === "object" ? JSON.stringify(value) : String(value)}</span>;
-}
+import { ChangesTable } from "./ChangesTable";
 
 /** Loads one entry's payload only when it's opened. */
 export function AuditEntryDialog({ auditId, onClose }: { auditId: string | null; onClose: () => void }) {
@@ -33,9 +28,6 @@ export function AuditEntryDialog({ auditId, onClose }: { auditId: string | null;
   const current = loaded && loaded.id === auditId ? loaded : null;
   const entry = current?.entry ?? null;
   const error = current?.error ?? null;
-
-  const isAuthEvent = entry?.tableName === "Auth";
-  const isUpdate = entry?.action === "U";
 
   return (
     <Dialog open={auditId !== null} onOpenChange={(open) => !open && onClose()}>
@@ -60,32 +52,7 @@ export function AuditEntryDialog({ auditId, onClose }: { auditId: string | null;
               <dt className="text-slate-500">SQL login</dt><dd>{entry.dbLogin}</dd>
             </dl>
 
-            {isUpdate && entry.changes.length === 0 ? (
-              <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-800">
-                A protected column changed (for example a password or a file). Its value is never stored.
-              </p>
-            ) : entry.changes.length === 0 ? (
-              <p className="text-slate-500">No details recorded.</p>
-            ) : (
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wider text-slate-500">
-                    <th className="py-1.5 pr-3 font-semibold">{isAuthEvent ? "Detail" : "Column"}</th>
-                    {!isAuthEvent && entry.action !== "I" && <th className="py-1.5 pr-3 font-semibold">Before</th>}
-                    {(isAuthEvent || entry.action !== "D") && <th className="py-1.5 font-semibold">{isAuthEvent ? "Value" : "After"}</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {entry.changes.map((change) => (
-                    <tr key={change.column} className="align-top">
-                      <td className="py-1.5 pr-3 font-medium text-slate-700">{change.column}</td>
-                      {!isAuthEvent && entry.action !== "I" && <td className="py-1.5 pr-3 text-slate-600">{formatValue(change.oldValue)}</td>}
-                      {(isAuthEvent || entry.action !== "D") && <td className="py-1.5 text-slate-900">{formatValue(change.newValue)}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            <ChangesTable entry={entry} />
           </div>
         )}
       </DialogContent>

@@ -10,6 +10,10 @@ export type AuditLogRow = {
   ipAddress: string | null;
   requestId: string | null; // NULL = changed outside the app (SSMS, scripts)
   dbLogin: string; // SQL login that made the change
+  /** Up to 3 changed columns (updates, UpdatedAt/UpdatedBy left out) or event details (Auth). Empty for inserts/deletes. */
+  changePreview: AuditChange[];
+  /** How many more changes there are beyond the preview. */
+  moreChanges: number;
 };
 
 export type AuditLogFilters = {

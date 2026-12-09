@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuditAlert } from "../hooks/useAuditAlert";
 import { useAuditLog } from "../hooks/useAuditLog";
 import type { AuditLogFilters, AuditLogRow } from "../types";
-import { ACTION_OPTIONS, actionLabel, actionTone, changedByLabel } from "./audit-labels";
+import { ACTION_OPTIONS, actionLabel, actionTone, changedByLabel, changesText } from "./audit-labels";
+import { ChangesHoverCard } from "./ChangesHoverCard";
 import { AuditEntryDialog } from "./AuditEntryDialog";
 import { AuditPagination } from "./AuditPagination";
 
@@ -103,7 +104,13 @@ export function AuditLogView() {
         return <span className={`truncate ${label.outside ? "font-semibold text-amber-700" : "text-slate-700"}`}>{label.text}</span>;
       },
     },
-    { accessorKey: "ipAddress", header: "IP", size: 120 },
+    {
+      id: "changes",
+      header: "Changes",
+      size: 380,
+      enableSorting: false,
+      cell: ({ row }) => <ChangesHoverCard row={row.original} />,
+    },
     {
       id: "view",
       header: "",
@@ -200,6 +207,7 @@ export function AuditLogView() {
             { header: "Record", accessor: (r) => r.recordId },
             { header: "Action", accessor: (r) => actionLabel(r.action) },
             { header: "Changed by", accessor: (r) => changedByLabel(r).text },
+            { header: "Changes", accessor: (r) => changesText(r) },
             { header: "IP", accessor: (r) => r.ipAddress },
             { header: "Request id", accessor: (r) => r.requestId },
           ],

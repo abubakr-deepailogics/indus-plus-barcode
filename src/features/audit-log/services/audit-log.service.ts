@@ -1,7 +1,7 @@
 import { getPool, sql } from "@/lib/db";
 import { HttpError } from "@/lib/http-error";
 import type { AuditLogEntry, AuditLogFilters, AuditLogPage, AuditLogRow } from "../types";
-import { diffAuditValues, parseAuditJson } from "./audit-diff";
+import { diffAuditValues, parseAuditJson, previewChanges } from "./audit-diff";
 
 export const AUDIT_PAGE_SIZE = 100;
 
@@ -26,9 +26,12 @@ type DbRow = {
   IpAddress: string | null;
   RequestId: string | null;
   DbLogin: string;
+  OldValues: string | null;
+  NewValues: string | null;
 };
 
 function toRow(r: DbRow): AuditLogRow {
+  const { preview, more } = previewChanges(r.Action, r.TableName, parseAuditJson(r.OldValues), parseAuditJson(r.NewValues));
   return {
     auditId: String(r.AuditId),
     changedAt: r.ChangedAt.toISOString(),
@@ -40,6 +43,8 @@ function toRow(r: DbRow): AuditLogRow {
     ipAddress: r.IpAddress,
     requestId: r.RequestId,
     dbLogin: r.DbLogin,
+    changePreview: preview,
+    moreChanges: more,
   };
 }
 
@@ -50,7 +55,12 @@ function toRow(r: DbRow): AuditLogRow {
  */
 const OUTSIDE_APP_SQL = "RequestId IS NULL AND TableName <> N'Auth'";
 
-const LIST_COLUMNS = "AuditId, ChangedAt, TableName, RecordId, Action, UserId, UserEmail, IpAddress, RequestId, DbLogin";
+const BASE_COLUMNS = "AuditId, ChangedAt, TableName, RecordId, Action, UserId, UserEmail, IpAddress, RequestId, DbLogin";
+// The list only needs the payload where it shows a preview (updates, sign-in
+// events); inserts and deletes can carry whole rows, so they're left out.
+const LIST_COLUMNS = `${BASE_COLUMNS},
+  CASE WHEN Action = 'U' THEN OldValues END AS OldValues,
+  CASE WHEN Action = 'U' OR TableName = N'Auth' THEN NewValues END AS NewValues`;
 
 /**
  * One numbered page, newest first, AUDIT_PAGE_SIZE rows, plus the total match
@@ -128,8 +138,8 @@ export async function getAuditEntry(auditId: string): Promise<AuditLogEntry | nu
     const result = await pool
       .request()
       .input("auditId", sql.BigInt, auditId)
-      .query<DbRow & { UserAgent: string | null; OldValues: string | null; NewValues: string | null }>(`
-        SELECT ${LIST_COLUMNS}, UserAgent, OldValues, NewValues
+      .query<DbRow & { UserAgent: string | null }>(`
+        SELECT ${BASE_COLUMNS}, UserAgent, OldValues, NewValues
         FROM dbo.AuditLog
         WHERE AuditId = @auditId
       `);

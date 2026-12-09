@@ -35,3 +35,21 @@ export function changedByLabel(row: Pick<AuditLogRow, "userEmail" | "tableName" 
   if (row.requestId) return { text: "App (not signed in)", outside: false };
   return { text: `Outside the app (${row.dbLogin})`, outside: true };
 }
+
+/** A stored value as short text: "" -> "empty", objects as JSON, long values cut with "…". */
+export function formatAuditValue(value: unknown, max = 40): string {
+  if (value === undefined || value === null || value === "") return "empty";
+  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** One-line summary of a row's changes, for CSV and tooltips. */
+export function changesText(row: Pick<AuditLogRow, "action" | "tableName" | "changePreview" | "moreChanges">): string {
+  if (row.tableName !== "Auth" && row.action === "I") return "New record";
+  if (row.tableName !== "Auth" && row.action === "D") return "Record removed";
+  if (row.changePreview.length === 0) return row.action === "U" ? "Protected column changed" : "";
+  const parts = row.changePreview.map((c) =>
+    row.tableName === "Auth" ? `${c.column}: ${formatAuditValue(c.newValue, 200)}` : `${c.column}: ${formatAuditValue(c.oldValue, 200)} → ${formatAuditValue(c.newValue, 200)}`,
+  );
+  return parts.join("; ") + (row.moreChanges > 0 ? `; +${row.moreChanges} more` : "");
+}
