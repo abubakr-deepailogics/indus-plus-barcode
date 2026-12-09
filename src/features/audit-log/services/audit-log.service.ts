@@ -43,6 +43,13 @@ function toRow(r: DbRow): AuditLogRow {
   };
 }
 
+/**
+ * A row change made outside the app: no request id. Every request through the
+ * app carries one (withRoute), whether or not a user is signed in; SSMS,
+ * scripts and imports don't. Auth events are written by the app itself.
+ */
+const OUTSIDE_APP_SQL = "RequestId IS NULL AND TableName <> N'Auth'";
+
 const LIST_COLUMNS = "AuditId, ChangedAt, TableName, RecordId, Action, UserId, UserEmail, IpAddress, RequestId, DbLogin";
 
 /** Newest first, AUDIT_PAGE_SIZE at a time; `before` is the previous page's nextBefore. */
@@ -77,7 +84,8 @@ export async function listAuditLog(filters: AuditLogFilters, before: string | nu
     where.push("RecordId = @recordId");
   }
   if (filters.outsideApp) {
-    where.push("UserId IS NULL AND TableName <> N'Auth'");
+    // Every request through the app has a request id; SSMS/scripts/imports don't.
+    where.push(OUTSIDE_APP_SQL);
   }
   if (before) {
     request.input("before", sql.BigInt, before);
@@ -124,24 +132,31 @@ export async function getAuditEntry(auditId: string): Promise<AuditLogEntry | nu
 }
 
 /**
- * Row changes with no app user since `since`: made in SSMS, by a script or an
- * import, not through the app. Grouped by table and SQL login for the alert.
+ * Row changes made outside the app since `since` (SSMS, a script, an import),
+ * optionally only those newer than audit id `after` (what a viewer already
+ * marked as seen). Grouped by table and SQL login for the alert.
  */
-export async function summarizeOutsideAppChanges(since: Date): Promise<{ total: number; groups: { tableName: string; dbLogin: string; count: number }[] }> {
+export async function summarizeOutsideAppChanges(
+  since: Date,
+  after: string | null = null,
+): Promise<{ total: number; latestAuditId: string | null; groups: { tableName: string; dbLogin: string; count: number }[] }> {
   const pool = await getPool("pitSystem");
   try {
-    const result = await pool
-      .request()
-      .input("since", sql.DateTime2, since)
-      .query<{ TableName: string; DbLogin: string; Count: number }>(`
-        SELECT TableName, DbLogin, COUNT(*) AS Count
-        FROM dbo.AuditLog
-        WHERE ChangedAt >= @since AND UserId IS NULL AND TableName <> N'Auth'
-        GROUP BY TableName, DbLogin
-        ORDER BY COUNT(*) DESC
-      `);
+    const request = pool.request().input("since", sql.DateTime2, since);
+    if (after) request.input("after", sql.BigInt, after);
+    const result = await request.query<{ TableName: string; DbLogin: string; Count: number; LatestId: string | number }>(`
+      SELECT TableName, DbLogin, COUNT(*) AS Count, MAX(AuditId) AS LatestId
+      FROM dbo.AuditLog
+      WHERE ChangedAt >= @since AND ${OUTSIDE_APP_SQL}${after ? " AND AuditId > @after" : ""}
+      GROUP BY TableName, DbLogin
+      ORDER BY COUNT(*) DESC
+    `);
     const groups = result.recordset.map((r) => ({ tableName: r.TableName, dbLogin: r.DbLogin, count: r.Count }));
-    return { total: groups.reduce((sum, g) => sum + g.count, 0), groups };
+    const latest = result.recordset.reduce<bigint | null>((max, r) => {
+      const id = BigInt(r.LatestId);
+      return max === null || id > max ? id : max;
+    }, null);
+    return { total: groups.reduce((sum, g) => sum + g.count, 0), latestAuditId: latest === null ? null : String(latest), groups };
   } catch (err) {
     rethrowIfNotSetUp(err);
   }

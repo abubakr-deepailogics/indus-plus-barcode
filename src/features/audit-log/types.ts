@@ -5,10 +5,10 @@ export type AuditLogRow = {
   tableName: string; // audited table, or "Auth" for sign-in/password events
   recordId: string;
   action: string; // I / U / D from triggers, or an auth event (LOGIN, LOGIN_FAILED, ...)
-  userId: string | null; // NULL = changed outside the app (or an anonymous failed sign-in)
+  userId: string | null; // NULL = no signed-in user (outside the app, or an anonymous request)
   userEmail: string | null;
   ipAddress: string | null;
-  requestId: string | null;
+  requestId: string | null; // NULL = changed outside the app (SSMS, scripts)
   dbLogin: string; // SQL login that made the change
 };
 
@@ -19,7 +19,7 @@ export type AuditLogFilters = {
   action?: string;
   user?: string; // part of the email
   recordId?: string; // exact
-  outsideApp?: boolean; // only row changes with no app user (SSMS, scripts)
+  outsideApp?: boolean; // only row changes made outside the app (no request id)
 };
 
 export type AuditLogPage = {
@@ -42,8 +42,10 @@ export type AuditLogEntry = AuditLogRow & {
 };
 
 export type AuditAlert = {
-  /** Row changes with no app user (SSMS, scripts) within the window. */
+  /** Row changes made outside the app (SSMS, scripts) within the window, newer than `after` if given. */
   outsideAppChanges: number;
+  /** Newest such change, to mark the alert as seen up to here. Null when there are none. */
+  latestAuditId: string | null;
   windowDays: number;
   since: string; // ISO
 };

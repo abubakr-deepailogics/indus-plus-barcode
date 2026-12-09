@@ -1,7 +1,36 @@
 import { HttpError } from "@/lib/http-error";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 import { runWithRequestContext, type RequestContext } from "./context";
 import { logger } from "./index";
 import { REQUEST_ID_HEADER, resolveRequestId } from "./request-id";
+
+/** Value of one cookie from a Cookie header ("a=1; b=2"), or undefined. */
+export function readCookie(header: string | null, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** Signed-in user from the session cookie, for attribution only. Never throws. */
+function sessionFromCookie(cookieHeader: string | null) {
+  try {
+    return verifySessionToken(readCookie(cookieHeader, SESSION_COOKIE_NAME));
+  } catch (err) {
+    // e.g. SESSION_SECRET missing: don't take every route down over attribution.
+    logger.error("Could not read the session cookie for attribution", err);
+    return null;
+  }
+}
 
 function withRequestIdHeader(response: Response, requestId: string): Response {
   try {
@@ -31,6 +60,12 @@ export function withRoute<Req extends Request, Rest extends unknown[]>(
 ): (request: Req, ...rest: Rest) => Promise<Response> {
   return async function routeHandler(request: Req, ...rest: Rest): Promise<Response> {
     const requestId = resolveRequestId(request.headers.get(REQUEST_ID_HEADER));
+    // Attribute the request to the signed-in user on EVERY route, not only the
+    // ones that call getSession(): the audit triggers and the error log read
+    // the user from this context. Signature check only (no DB lookup) — this
+    // is attribution, not authorization; getSession() still re-checks the
+    // account where a route requires it.
+    const session = sessionFromCookie(request.headers.get("cookie"));
     const context: RequestContext = {
       requestId,
       method: request.method,
@@ -39,6 +74,7 @@ export function withRoute<Req extends Request, Rest extends unknown[]>(
       // one, so this can be faked until a reverse proxy overwrites it.
       ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || undefined,
       userAgent: request.headers.get("user-agent") ?? undefined,
+      ...(session && { userId: session.userId, userEmail: session.email }),
     };
 
     return runWithRequestContext(context, async () => {

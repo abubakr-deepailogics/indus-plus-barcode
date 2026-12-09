@@ -25,9 +25,13 @@ export function actionTone(action: string): string {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
-/** Who made the change. A row change with no app user came from outside the app (SSMS, scripts). */
-export function changedByLabel(row: Pick<AuditLogRow, "userEmail" | "userId" | "tableName" | "dbLogin">): { text: string; outside: boolean } {
+/**
+ * Who made the change. No request id = outside the app (SSMS, scripts). A
+ * request id but no user = the app, with nobody signed in.
+ */
+export function changedByLabel(row: Pick<AuditLogRow, "userEmail" | "tableName" | "requestId" | "dbLogin">): { text: string; outside: boolean } {
   if (row.userEmail) return { text: row.userEmail, outside: false };
   if (row.tableName === "Auth") return { text: "Anonymous", outside: false };
+  if (row.requestId) return { text: "App (not signed in)", outside: false };
   return { text: `Outside the app (${row.dbLogin})`, outside: true };
 }

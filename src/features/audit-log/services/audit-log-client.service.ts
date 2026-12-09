@@ -27,7 +27,8 @@ export async function fetchAuditedTables(): Promise<string[]> {
   return parseJsonOrThrow(res);
 }
 
-export async function fetchAuditAlert(): Promise<AuditAlert> {
-  const res = await fetch("/api/audit-log/alerts", { cache: "no-store" });
+export async function fetchAuditAlert(after: string | null): Promise<AuditAlert> {
+  const query = after ? `?after=${encodeURIComponent(after)}` : "";
+  const res = await fetch(`/api/audit-log/alerts${query}`, { cache: "no-store" });
   return parseJsonOrThrow(res);
 }

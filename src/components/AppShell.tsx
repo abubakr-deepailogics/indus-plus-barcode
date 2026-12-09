@@ -122,7 +122,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, logout } = useAuth();
-  const auditAlert = useAuditAlert(!!user?.isAdmin);
+  const { alert: auditAlert } = useAuditAlert(!!user?.isAdmin);
   const outsideAppBadge = auditAlert && auditAlert.outsideAppChanges > 0 ? (
     <span
       className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold text-white"

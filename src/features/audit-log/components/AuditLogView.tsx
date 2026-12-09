@@ -52,7 +52,7 @@ export function AuditLogView() {
   }), [range, table, action, debouncedUser, debouncedRecordId, outsideApp]);
 
   const { rows, nextBefore, loading, loadingMore, error, tables, reload, loadMore } = useAuditLog(filters);
-  const alert = useAuditAlert(true);
+  const { alert, markSeen } = useAuditAlert(true);
 
   const showOutsideAppChanges = () => {
     if (!alert) return;
@@ -62,6 +62,7 @@ export function AuditLogView() {
     setUser("");
     setRecordId("");
     setOutsideApp(true);
+    markSeen();
   };
 
   const columns = useMemo<ColumnDef<AuditLogRow>[]>(() => [
@@ -125,7 +126,7 @@ export function AuditLogView() {
       />
 
       <section className="flex flex-wrap items-end gap-3">
-        <DateRangePicker value={range} onChange={setRange} />
+        <DateRangePicker value={range} onChange={setRange} triggerClassName="h-9 w-auto" />
         <Select value={table} onValueChange={(value) => setTable(value ?? ALL)}>
           <SelectTrigger className="h-9 w-52 text-xs" aria-label="Table">
             <SelectValue placeholder="All tables" />
@@ -160,10 +161,13 @@ export function AuditLogView() {
         <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-4 shrink-0" />
-            {alert.outsideAppChanges} change{alert.outsideAppChanges === 1 ? " was" : "s were"} made directly in the database
+            {alert.outsideAppChanges} new change{alert.outsideAppChanges === 1 ? " was" : "s were"} made directly in the database
             (not through the app) in the last {alert.windowDays} days.
           </span>
-          <Button size="sm" variant="outline" onClick={showOutsideAppChanges}>Show them</Button>
+          <span className="flex shrink-0 gap-2">
+            <Button size="sm" variant="outline" onClick={showOutsideAppChanges}>Show them</Button>
+            <Button size="sm" variant="ghost" onClick={markSeen}>Mark as seen</Button>
+          </span>
         </div>
       )}
 
@@ -178,6 +182,12 @@ export function AuditLogView() {
         columns={columns}
         data={rows}
         isLoading={loading}
+        toolbarChildren={
+          <Button size="sm" variant="outline" onClick={() => reload()} disabled={loading} aria-label="Refresh">
+            <RotateCcw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        }
         csv={{
           filename: "audit-log",
           columns: [
