@@ -1,43 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { reportClientError } from "@/lib/logger/client";
-import type { AuditLogFilters, AuditLogRow } from "../types";
+import type { AuditLogFilters, AuditLogPage } from "../types";
 import { fetchAuditedTables, fetchAuditLog } from "../services/audit-log-client.service";
 
-type LoadedPage = {
-  key: string; // which filters + reload this result belongs to
-  rows: AuditLogRow[];
-  nextBefore: string | null;
-  error: string | null;
-};
+type Loaded = { key: string; data: AuditLogPage | null; error: string | null };
 
 /**
- * Loads the audit log for the given filters, newest first, one page at a time.
- * Each new filter set aborts the previous request, and a result is only shown
- * for the request it belongs to, so a slow older response never overwrites
- * newer results. "Loading" is derived: the shown result is for older filters.
+ * One numbered page of the audit log for the given filters. New filters go back
+ * to page 1. Each new request aborts the previous one, and a result is only
+ * shown for the request it belongs to, so a slow older response never
+ * overwrites newer results. "Loading" is derived: the shown result is stale.
  */
 export function useAuditLog(filters: AuditLogFilters) {
   const filtersKey = JSON.stringify(filters);
+  // The page belongs to a filter set: different filters -> page 1, no effect needed.
+  const [pageState, setPageState] = useState({ filtersKey, page: 1 });
+  const requestedPage = pageState.filtersKey === filtersKey ? pageState.page : 1;
   const [reloadCount, setReloadCount] = useState(0);
-  const requestKey = `${filtersKey}#${reloadCount}`;
-  const [page, setPage] = useState<LoadedPage>({ key: "", rows: [], nextBefore: null, error: null });
-  const [loadingMore, setLoadingMore] = useState(false);
+  const requestKey = `${filtersKey}#${requestedPage}#${reloadCount}`;
+  const [loaded, setLoaded] = useState<Loaded>({ key: "", data: null, error: null });
   const [tables, setTables] = useState<string[]>([]);
-  const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    controllerRef.current = controller;
-    fetchAuditLog(JSON.parse(filtersKey) as AuditLogFilters, null, controller.signal)
-      .then((result) => setPage({ key: requestKey, rows: result.rows, nextBefore: result.nextBefore, error: null }))
+    fetchAuditLog(JSON.parse(filtersKey) as AuditLogFilters, requestedPage, controller.signal)
+      .then((data) => setLoaded({ key: requestKey, data, error: null }))
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setPage({ key: requestKey, rows: [], nextBefore: null, error: err instanceof Error ? err.message : "Failed to load the audit log." });
+        setLoaded({ key: requestKey, data: null, error: err instanceof Error ? err.message : "Failed to load the audit log." });
       });
     return () => controller.abort();
-  }, [filtersKey, requestKey]);
+  }, [filtersKey, requestedPage, requestKey]);
 
   useEffect(() => {
     fetchAuditedTables()
@@ -45,32 +40,21 @@ export function useAuditLog(filters: AuditLogFilters) {
       .catch((err) => reportClientError("Audit log: failed to load table list", err));
   }, []);
 
-  const loading = page.key !== requestKey;
-
-  const loadMore = useCallback(async () => {
-    if (loading || loadingMore || !page.nextBefore) return;
-    const controller = controllerRef.current;
-    const key = page.key;
-    setLoadingMore(true);
-    try {
-      const result = await fetchAuditLog(JSON.parse(filtersKey) as AuditLogFilters, page.nextBefore, controller?.signal);
-      setPage((prev) => (prev.key === key ? { ...prev, rows: [...prev.rows, ...result.rows], nextBefore: result.nextBefore } : prev));
-    } catch (err) {
-      if (controller?.signal.aborted) return;
-      setPage((prev) => (prev.key === key ? { ...prev, error: err instanceof Error ? err.message : "Failed to load older entries." } : prev));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [filtersKey, loading, loadingMore, page.key, page.nextBefore]);
+  const loading = loaded.key !== requestKey;
+  // Keep showing the previous page's rows and numbers while the next one loads.
+  const data = loaded.data;
 
   return {
-    rows: page.rows,
-    nextBefore: loading ? null : page.nextBefore,
+    rows: data?.rows ?? [],
+    page: data?.page ?? requestedPage,
+    requestedPage,
+    pageSize: data?.pageSize ?? 0,
+    total: data?.total ?? 0,
+    totalPages: data?.totalPages ?? 1,
     loading,
-    loadingMore,
-    error: loading ? null : page.error,
+    error: loading ? null : loaded.error,
     tables,
+    goToPage: (page: number) => setPageState({ filtersKey, page: Math.max(1, Math.floor(page)) }),
     reload: () => setReloadCount((n) => n + 1),
-    loadMore,
   };
 }

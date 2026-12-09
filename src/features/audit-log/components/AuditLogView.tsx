@@ -16,6 +16,7 @@ import { useAuditLog } from "../hooks/useAuditLog";
 import type { AuditLogFilters, AuditLogRow } from "../types";
 import { ACTION_OPTIONS, actionLabel, actionTone, changedByLabel } from "./audit-labels";
 import { AuditEntryDialog } from "./AuditEntryDialog";
+import { AuditPagination } from "./AuditPagination";
 
 const ALL = "__all";
 
@@ -51,7 +52,7 @@ export function AuditLogView() {
     outsideApp: outsideApp || undefined,
   }), [range, table, action, debouncedUser, debouncedRecordId, outsideApp]);
 
-  const { rows, nextBefore, loading, loadingMore, error, tables, reload, loadMore } = useAuditLog(filters);
+  const { rows, page, pageSize, total, totalPages, loading, error, tables, goToPage, reload } = useAuditLog(filters);
   const { alert, markSeen } = useAuditAlert(true);
 
   const showOutsideAppChanges = () => {
@@ -181,7 +182,10 @@ export function AuditLogView() {
       <DataTable
         columns={columns}
         data={rows}
-        isLoading={loading}
+        // Skeleton only on the first load; when paging, keep the old rows until the new ones arrive.
+        isLoading={loading && rows.length === 0}
+        fillViewport
+        bottomGap={92}
         toolbarChildren={
           <Button size="sm" variant="outline" onClick={() => reload()} disabled={loading} aria-label="Refresh">
             <RotateCcw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -189,7 +193,7 @@ export function AuditLogView() {
           </Button>
         }
         csv={{
-          filename: "audit-log",
+          filename: `audit-log-page-${page}`,
           columns: [
             { header: "When (UTC)", accessor: (r) => r.changedAt },
             { header: "Table", accessor: (r) => r.tableName },
@@ -202,14 +206,14 @@ export function AuditLogView() {
         }}
       />
 
-      <footer className="flex items-center justify-between text-xs text-slate-500">
-        <span>{loading ? "Loading…" : `${rows.length} entr${rows.length === 1 ? "y" : "ies"} shown`}</span>
-        {nextBefore && (
-          <Button size="sm" variant="outline" onClick={() => loadMore()} disabled={loadingMore}>
-            {loadingMore ? "Loading…" : "Load older"}
-          </Button>
-        )}
-      </footer>
+      <AuditPagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        pageSize={pageSize}
+        disabled={loading}
+        onPageChange={goToPage}
+      />
 
       <AuditEntryDialog auditId={openId} onClose={() => setOpenId(null)} />
     </div>

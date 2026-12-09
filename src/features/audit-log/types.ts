@@ -24,8 +24,10 @@ export type AuditLogFilters = {
 
 export type AuditLogPage = {
   rows: AuditLogRow[];
-  /** Pass back as `before` to load the next (older) page; null when there is none. */
-  nextBefore: string | null;
+  page: number; // 1-based; may be lower than requested if that page no longer exists
+  pageSize: number;
+  total: number; // rows matching the filters
+  totalPages: number; // at least 1
 };
 
 export type AuditChange = {

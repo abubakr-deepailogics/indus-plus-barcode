@@ -36,6 +36,8 @@ interface DataTableProps<TData, TValue> {
   // Size the scroll area to end at the bottom of the viewport (measured from
   // where the table actually starts) instead of using `maxHeight`.
   fillViewport?: boolean;
+  // With fillViewport: space (px) to leave below the table, e.g. for a pager.
+  bottomGap?: number;
   showColumnsDropdown?: boolean;
   // When provided, renders an "Export" button in the toolbar that downloads
   // the currently filtered/sorted rows (i.e. exactly what's on screen) as CSV.
@@ -53,6 +55,7 @@ export function DataTable<TData, TValue>({
   toolbarRightChildren,
   maxHeight = "max-h-[370px]",
   fillViewport = false,
+  bottomGap = 24,
   showColumnsDropdown = true,
   csv,
 }: DataTableProps<TData, TValue>) {
@@ -66,7 +69,6 @@ export function DataTable<TData, TValue>({
       if (!scrollArea) return;
       // Document-relative top so the result doesn't depend on page scroll.
       const top = scrollArea.getBoundingClientRect().top + window.scrollY;
-      const bottomGap = 24;
       setViewportHeight(
         Math.max(240, Math.floor(window.innerHeight - top - bottomGap)),
       );
@@ -83,7 +85,7 @@ export function DataTable<TData, TValue>({
       window.removeEventListener("resize", update);
     };
     // isLoading swaps in the skeleton (no scroll area), so re-measure after it.
-  }, [fillViewport, isLoading]);
+  }, [fillViewport, isLoading, bottomGap]);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);

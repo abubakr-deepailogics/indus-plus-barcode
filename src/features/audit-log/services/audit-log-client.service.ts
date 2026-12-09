@@ -6,13 +6,13 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-export async function fetchAuditLog(filters: AuditLogFilters, before: string | null, signal?: AbortSignal): Promise<AuditLogPage> {
+export async function fetchAuditLog(filters: AuditLogFilters, page: number, signal?: AbortSignal): Promise<AuditLogPage> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === "" || value === false) continue;
     params.set(key, value === true ? "1" : String(value));
   }
-  if (before) params.set("before", before);
+  params.set("page", String(page));
   const res = await fetch(`/api/audit-log?${params}`, { cache: "no-store", signal });
   return parseJsonOrThrow(res);
 }

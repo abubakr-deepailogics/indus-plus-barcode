@@ -3,7 +3,7 @@ import { HttpError } from "@/lib/http-error";
 import type { AuditLogEntry, AuditLogFilters, AuditLogPage, AuditLogRow } from "../types";
 import { diffAuditValues, parseAuditJson } from "./audit-diff";
 
-export const AUDIT_PAGE_SIZE = 200;
+export const AUDIT_PAGE_SIZE = 100;
 
 const SQL_INVALID_OBJECT = 208;
 
@@ -52,10 +52,16 @@ const OUTSIDE_APP_SQL = "RequestId IS NULL AND TableName <> N'Auth'";
 
 const LIST_COLUMNS = "AuditId, ChangedAt, TableName, RecordId, Action, UserId, UserEmail, IpAddress, RequestId, DbLogin";
 
-/** Newest first, AUDIT_PAGE_SIZE at a time; `before` is the previous page's nextBefore. */
-export async function listAuditLog(filters: AuditLogFilters, before: string | null): Promise<AuditLogPage> {
+/**
+ * One numbered page, newest first, AUDIT_PAGE_SIZE rows, plus the total match
+ * count. A page past the end (e.g. after a purge) is moved to the last page.
+ */
+export async function listAuditLog(filters: AuditLogFilters, page: number): Promise<AuditLogPage> {
   const pool = await getPool("pitSystem");
-  const request = pool.request().input("take", sql.Int, AUDIT_PAGE_SIZE + 1);
+  const request = pool
+    .request()
+    .input("size", sql.Int, AUDIT_PAGE_SIZE)
+    .input("page", sql.Int, Math.max(1, Math.floor(page)));
   const where: string[] = [];
 
   if (filters.from) {
@@ -87,22 +93,30 @@ export async function listAuditLog(filters: AuditLogFilters, before: string | nu
     // Every request through the app has a request id; SSMS/scripts/imports don't.
     where.push(OUTSIDE_APP_SQL);
   }
-  if (before) {
-    request.input("before", sql.BigInt, before);
-    where.push("AuditId < @before");
-  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
   try {
-    const result = await request.query<DbRow>(`
-      SELECT TOP (@take) ${LIST_COLUMNS}
+    // One round trip: count, clamp the page, fetch it.
+    const result = await request.query(`
+      DECLARE @total BIGINT = (SELECT COUNT_BIG(*) FROM dbo.AuditLog ${whereSql});
+      DECLARE @pages INT = CASE WHEN @total = 0 THEN 1 ELSE CAST((@total + @size - 1) / @size AS INT) END;
+      DECLARE @p INT = CASE WHEN @page > @pages THEN @pages ELSE @page END;
+      SELECT @total AS Total, @p AS Page, @pages AS Pages;
+      SELECT ${LIST_COLUMNS}
       FROM dbo.AuditLog
-      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+      ${whereSql}
       ORDER BY AuditId DESC
+      OFFSET (@p - 1) * @size ROWS FETCH NEXT @size ROWS ONLY;
     `);
-    const rows = result.recordset.map(toRow);
-    const hasMore = rows.length > AUDIT_PAGE_SIZE;
-    const page = hasMore ? rows.slice(0, AUDIT_PAGE_SIZE) : rows;
-    return { rows: page, nextBefore: hasMore ? page[page.length - 1].auditId : null };
+    const recordsets = result.recordsets as unknown as [{ Total: number | string; Page: number; Pages: number }[], DbRow[]];
+    const meta = recordsets[0][0];
+    return {
+      rows: recordsets[1].map(toRow),
+      page: meta.Page,
+      pageSize: AUDIT_PAGE_SIZE,
+      total: Number(meta.Total),
+      totalPages: meta.Pages,
+    };
   } catch (err) {
     rethrowIfNotSetUp(err);
   }

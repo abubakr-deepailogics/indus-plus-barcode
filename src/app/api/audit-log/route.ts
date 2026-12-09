@@ -38,8 +38,8 @@ export const GET = withRoute(async function GET(request: Request) {
   if (filters.from && filters.to && filters.from >= filters.to) {
     throw new HttpError('"from" must be before "to".', 400);
   }
-  const before = params.get("before");
-  if (before && !/^\d{1,19}$/.test(before)) throw new HttpError('"before" must be an audit id.', 400);
+  const pageParam = params.get("page") ?? "1";
+  if (!/^\d{1,7}$/.test(pageParam) || Number(pageParam) < 1) throw new HttpError('"page" must be a positive number.', 400);
 
-  return Response.json(await listAuditLog(filters, before));
+  return Response.json(await listAuditLog(filters, Number(pageParam)));
 });
