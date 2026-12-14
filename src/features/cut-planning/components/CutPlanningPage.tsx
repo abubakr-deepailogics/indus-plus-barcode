@@ -598,7 +598,8 @@ export default function CutPlanningPage() {
           ...source,
           shade,
           cutNo,
-          qty: source.qty * (quantity / selectedMarkerPlies),
+          // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
+          qty: (source.qty * quantity) / selectedMarkerPlies,
         })),
     );
     const previewIds = previewBundleIds(rows.length);
