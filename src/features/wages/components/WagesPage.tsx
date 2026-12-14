@@ -228,7 +228,9 @@ export function WagesPage() {
     [department, isUpdatingLock],
   );
 
-  const canManageWageLocks = can("wage-lock", "update");
+  const canCreateWages = can("wages", "create");
+  const canManageWageLocks = can("wages", "update");
+  const canDeleteWages = can("wages", "delete");
 
   return (
     <div
@@ -247,14 +249,17 @@ export function WagesPage() {
             </h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-800"
-            >
-              <Coins className="w-3.5 h-3.5" />
-              Create Wages
-            </button>
+            <span title={canCreateWages ? undefined : "You don't have permission to create wages."}>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                disabled={!canCreateWages}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                Create Wages
+              </button>
+            </span>
           </div>
         </div>
 
@@ -494,20 +499,29 @@ export function WagesPage() {
                 {batch.IsLocked ? "Unlock" : "Lock"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => handleDelete(batch.WageId)}
-              disabled={isDeleting === batch.WageId || batch.IsLocked}
-              title={batch.IsLocked ? "Unlock this wage before deleting it." : undefined}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+            <span
+              title={
+                batch.IsLocked
+                  ? "Unlock this wage before deleting it."
+                  : canDeleteWages
+                    ? undefined
+                    : "You don't have permission to delete wages."
+              }
             >
-              {isDeleting === batch.WageId ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Trash2 className="w-3 h-3" />
-              )}
-              Delete
-            </button>
+              <button
+                type="button"
+                onClick={() => handleDelete(batch.WageId)}
+                disabled={isDeleting === batch.WageId || batch.IsLocked || !canDeleteWages}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeleting === batch.WageId ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3 h-3" />
+                )}
+                Delete
+              </button>
+            </span>
           </div>
         </div>
 

@@ -71,7 +71,6 @@ export type PageKey =
   | "rework-coupon"
   | "reports"
   | "wages"
-  | "wage-lock"
   | "manage-users"
   | "audit-log";
 

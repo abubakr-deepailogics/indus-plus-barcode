@@ -37,6 +37,8 @@ export const GET = withRoute(async function GET(request: Request) {
     return Response.json({ error: "Invalid department." }, { status: 400 });
   }
 
+  await requirePermission(wagePermissionDepartment(department), "wages", "read");
+
   try {
     const pool = await getPool("pitSystem");
 
@@ -179,6 +181,7 @@ export const POST = withRoute(async function POST(request: Request) {
     if (!isCouponDepartment(department)) {
       return Response.json({ error: "Invalid department." }, { status: 400 });
     }
+    await requirePermission(wagePermissionDepartment(department), "wages", "create");
     if (!title) {
       return Response.json({ error: "A wage title is required." }, { status: 400 });
     }
@@ -320,6 +323,9 @@ export const POST = withRoute(async function POST(request: Request) {
       message: "Wages created successfully.",
     });
   } catch (err: unknown) {
+    if (err instanceof AuthError) {
+      return Response.json({ error: err.message }, { status: err.status });
+    }
     logger.error("POST /api/wages error:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "Internal Server Error" },
@@ -351,6 +357,8 @@ export const DELETE = withRoute(async function DELETE(request: Request) {
   if (isNaN(wageId)) {
     return Response.json({ error: "Invalid wageId." }, { status: 400 });
   }
+
+  await requirePermission(wagePermissionDepartment(department), "wages", "delete");
 
   try {
     const pool = await getPool("pitSystem");
@@ -409,7 +417,7 @@ export const DELETE = withRoute(async function DELETE(request: Request) {
 });
 
 // Body: { wageId, isLocked, department }
-// Only users explicitly granted Reports > Wage Lock can change this state.
+// Only users explicitly granted Wages > Lock / unlock wages can change this state.
 export const PATCH = withRoute(async function PATCH(request: Request) {
   try {
     const body = await request.json().catch(() => null);
@@ -429,7 +437,7 @@ export const PATCH = withRoute(async function PATCH(request: Request) {
 
     await requirePermission(
       wagePermissionDepartment(department),
-      "wage-lock",
+      "wages",
       "update",
     );
 

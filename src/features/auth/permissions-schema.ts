@@ -86,13 +86,11 @@ export const PAGE_PERMISSION_SCHEMA: Partial<Record<PageKey, PageDef>> = {
   },
   wages: {
     label: "Wages",
-    operations: [{ key: "read", label: "View" }],
-    subcategories: [
-      {
-        key: "wage-lock",
-        label: "Wage Lock",
-        operations: [{ key: "update", label: "Lock / unlock wages" }],
-      },
+    operations: [
+      { key: "read", label: "View" },
+      { key: "create", label: "Create wages" },
+      { key: "update", label: "Lock / unlock wages" },
+      { key: "delete", label: "Delete wages" },
     ],
   },
   "audit-log": {
@@ -223,19 +221,39 @@ export const ALL_PERMISSION_KEYS = new Set(
   PERMISSION_DEPARTMENTS.flatMap(({ id }) => allKeysForDepartment(id)),
 );
 
+/**
+ * Cards that were open while Wage Lock was a nested permission can still send
+ * the old key after the schema changes. Keep that stale client state usable by
+ * mapping it to the equivalent direct Wages action before validation/save.
+ */
+function normalizeLegacyPermissionKey(key: string): string {
+  const [department, pageKey, operation] = key.split(":");
+  if (pageKey === "wage-lock" && operation === "update" && department) {
+    return `${department}:wages:update`;
+  }
+  return key;
+}
+
 export function toPermissionKeys(permissions: UserPermission[]): Set<string> {
-  return new Set(permissions.map((p) => permissionKey(p.department, p.pageKey, p.operation)));
+  return new Set(
+    permissions.map((p) =>
+      normalizeLegacyPermissionKey(permissionKey(p.department, p.pageKey, p.operation)),
+    ),
+  );
 }
 
 export function fromPermissionKeys(keys: Iterable<string>): UserPermission[] {
-  return [...keys].map((key) => {
+  return [...keys]
+    .map(normalizeLegacyPermissionKey)
+    .filter((key) => ALL_PERMISSION_KEYS.has(key))
+    .map((key) => {
     const [department, pageKey, operation] = key.split(":") as [
       PermissionDepartment,
       PageKey,
       PageOperation,
     ];
     return { department, pageKey, operation };
-  });
+    });
 }
 
 /** Counts only keys still grantable, so stale rows never inflate totals. */
