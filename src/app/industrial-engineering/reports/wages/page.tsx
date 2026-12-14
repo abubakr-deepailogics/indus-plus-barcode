@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function WagesRoute() {
   return (
-    <RequirePermission pageKey="reports">
+    <RequirePermission pageKey="wages">
       <WagesPage />
     </RequirePermission>
   );

@@ -70,6 +70,7 @@ export type PageKey =
   | "coupon-tracing-unscan"
   | "rework-coupon"
   | "reports"
+  | "wages"
   | "wage-lock"
   | "manage-users"
   | "audit-log";

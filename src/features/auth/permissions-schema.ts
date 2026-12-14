@@ -83,6 +83,10 @@ export const PAGE_PERMISSION_SCHEMA: Partial<Record<PageKey, PageDef>> = {
   reports: {
     label: "Reports",
     operations: [{ key: "read", label: "View" }],
+  },
+  wages: {
+    label: "Wages",
+    operations: [{ key: "read", label: "View" }],
     subcategories: [
       {
         key: "wage-lock",
