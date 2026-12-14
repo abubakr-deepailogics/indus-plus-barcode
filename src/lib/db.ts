@@ -84,7 +84,13 @@ if (!requestProto[PATCHED]) {
       const audit = buildAuditContextPrefix(command, getRequestContext());
       if (audit) {
         const request = this as sql.Request;
-        for (const p of audit.params) request.input(p.name, sql.NVarChar(p.maxLength), p.value);
+        // A few read paths deliberately reuse one Request for more than one
+        // query so their caller-defined parameters remain available. Refresh
+        // our context parameters on those requests instead of adding them a
+        // second time (mssql rejects duplicate parameter names).
+        for (const p of audit.params) {
+          request.replaceInput(p.name, sql.NVarChar(p.maxLength), p.value);
+        }
         sent = audit.prefix + command;
       }
     }

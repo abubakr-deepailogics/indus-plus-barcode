@@ -49,6 +49,7 @@ const PAGE_ICONS: Record<PageKey, LucideIcon> = {
   "coupon-tracing-unscan": RotateCcw,
   "rework-coupon": RotateCcw,
   reports: BarChart3,
+  "wage-lock": Check,
   "manage-users": Users,
   "audit-log": History,
 };
@@ -65,6 +66,7 @@ const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
   "coupon-tracing-unscan": "Reverse coupon scans when permitted.",
   "rework-coupon": "Create coupons for rework bundles.",
   reports: "View production and wage reports.",
+  "wage-lock": "Lock a wage batch to prevent deletion, or unlock it when permitted.",
   "manage-users": "Manage user accounts and access.",
   "audit-log": "See who changed which records, and sign-ins.",
 };
@@ -125,6 +127,9 @@ function operationDescription(
   }
   if (pageKey === "washing-cut-report" && operation === "delete") {
     return "Remove a saved cut row while keeping its audit history.";
+  }
+  if (pageKey === "wage-lock" && operation === "update") {
+    return "Lock or unlock a wage batch. Locked wages cannot be deleted.";
   }
   return OPERATION_DESCRIPTIONS[operation];
 }
