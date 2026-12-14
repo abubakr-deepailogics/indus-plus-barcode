@@ -711,7 +711,8 @@ export async function generateBundles(
 
     for (const item of available) {
       for (const allocation of shadeAllocations) {
-        const qty = item.qty * (allocation.qty / markerPlies);
+        // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
+        const qty = (item.qty * allocation.qty) / markerPlies;
         if (qty > 0) {
           bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: allocation.cutNo, inseam: item.inseam, size: item.size, shade: allocation.shade, shrinkage: item.shrinkage, qty }]));
         }
