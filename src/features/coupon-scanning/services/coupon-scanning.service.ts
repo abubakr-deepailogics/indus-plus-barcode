@@ -1,4 +1,9 @@
-import type { CouponApiItem, Worker, OperationSuggestion, PhotoScan } from "../types";
+import type {
+  CouponApiItem,
+  Worker,
+  OperationSuggestion,
+  PhotoScan,
+} from "../types";
 import type { CouponDepartment } from "@/lib/department-classification";
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -33,7 +38,10 @@ export async function checkAttendance(
   return { ok: true, present: !!data.present };
 }
 
-export function fetchWorkOrderSuggestions(query: string, department: CouponDepartment): Promise<string[]> {
+export function fetchWorkOrderSuggestions(
+  query: string,
+  department: CouponDepartment,
+): Promise<string[]> {
   return getJson<string[]>(
     `/api/open-order/suggestions?query=${encodeURIComponent(query)}&only_generated=true&department=${encodeURIComponent(department)}`,
   ).then((data) => data ?? []);
@@ -80,7 +88,11 @@ export function fetchOpSuggestions(
   ) as Promise<OperationSuggestion[]>;
 }
 
-export function fetchCutSuggestions(workOrder: string, query: string, department: CouponDepartment) {
+export function fetchCutSuggestions(
+  workOrder: string,
+  query: string,
+  department: CouponDepartment,
+) {
   return fetchCouponSuggestions(
     workOrder,
     "cut",
@@ -100,8 +112,11 @@ export async function fetchCouponInfo(params: {
   toCut?: string;
   bundleNo?: string;
   department: CouponDepartment;
-}): Promise<{ ok: true; items: CouponApiItem[] } | { ok: false; error: string }> {
-  const { couponCode, workOrder, opNo, fromCut, toCut, bundleNo, department } = params;
+}): Promise<
+  { ok: true; items: CouponApiItem[] } | { ok: false; error: string }
+> {
+  const { couponCode, workOrder, opNo, fromCut, toCut, bundleNo, department } =
+    params;
   const url = couponCode?.trim()
     ? `/api/coupons/scan?mode=fetch&barcode=${encodeURIComponent(couponCode.trim())}&department=${encodeURIComponent(department)}`
     : `/api/coupons/scan?mode=fetch&wo=${encodeURIComponent(workOrder ?? "")}&op=${encodeURIComponent(opNo ?? "")}&fromCut=${encodeURIComponent(fromCut ?? "")}&toCut=${encodeURIComponent(toCut ?? "")}&bundle=${encodeURIComponent(bundleNo ?? "")}&department=${encodeURIComponent(department)}`;
@@ -124,7 +139,8 @@ export async function scanCoupon(params: {
   scanDate: string;
   department: CouponDepartment;
 }): Promise<{ ok: true; item: CouponApiItem } | { ok: false; error: string }> {
-  const { barcode, workOrder, employeeCode, scanBy, scanDate, department } = params;
+  const { barcode, workOrder, employeeCode, scanBy, scanDate, department } =
+    params;
   const woParam = workOrder ? `&wo=${encodeURIComponent(workOrder)}` : "";
   const response = await fetch(
     `/api/coupons/scan?barcode=${encodeURIComponent(barcode)}${woParam}&employeeCode=${encodeURIComponent(employeeCode)}&scanBy=${encodeURIComponent(scanBy)}&scanDate=${encodeURIComponent(scanDate)}&department=${encodeURIComponent(department)}`,
@@ -182,10 +198,16 @@ export async function readCodesFromImage(
   const body = new FormData();
   body.append("file", file);
   try {
-    const response = await fetch("/api/coupons/scan/image", { method: "POST", body });
+    const response = await fetch("/api/coupons/scan/image", {
+      method: "POST",
+      body,
+    });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      return { ok: false, error: data.error || "Failed to read QR codes from image." };
+      return {
+        ok: false,
+        error: data.error || "Failed to read QR codes from image.",
+      };
     }
     return {
       ok: true,
@@ -198,7 +220,10 @@ export async function readCodesFromImage(
       },
     };
   } catch {
-    return { ok: false, error: "Could not reach the server to read the image." };
+    return {
+      ok: false,
+      error: "Could not reach the server to read the image.",
+    };
   }
 }
 

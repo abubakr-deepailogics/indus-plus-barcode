@@ -1,5 +1,6 @@
-import { requireAdminSession, AuthError } from "@/lib/require-session";
-import { setUserPassword } from "@/features/auth/services/users.service";
+import { requirePermission, AuthError } from "@/lib/require-session";
+import { findUserById, setUserPassword } from "@/features/auth/services/users.service";
+import { checkManageUser } from "@/features/auth/services/manage-users-guards";
 import { recordAuthEvent } from "@/features/auth/services/auth-events.service";
 import { isPasswordStrongEnough, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 import { withRoute } from "@/lib/logger/with-route";
@@ -7,12 +8,12 @@ import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-// Admin sets another user's password. The user must then keep or change it on
+// An admin or user manager sets another user's password. The user must then keep or change it on
 // their next sign-in. Admins change their own password via
 // /api/auth/change-password, which requires the current password.
 export const POST = withRoute(async function POST(request: Request, { params }: { params: Promise<{ userId: string }> }) {
   try {
-    const session = await requireAdminSession();
+    const session = await requirePermission("administration", "manage-users", "update");
     const { userId: userIdStr } = await params;
     const userId = parseInt(userIdStr, 10);
     if (isNaN(userId)) {
@@ -39,6 +40,14 @@ export const POST = withRoute(async function POST(request: Request, { params }: 
     if (!isPasswordStrongEnough(password)) {
       return Response.json({ error: PASSWORD_POLICY_MESSAGE }, { status: 400 });
     }
+
+    const target = await findUserById(userId);
+    if (!target) {
+      return Response.json({ error: "User not found." }, { status: 404 });
+    }
+    // A manager resetting an admin's password could then sign in as that admin.
+    const denied = checkManageUser(session, { userId, isAdmin: target.IsAdmin });
+    if (denied) return Response.json({ error: denied }, { status: 403 });
 
     const updated = await setUserPassword(userId, password, true);
     if (!updated) {
