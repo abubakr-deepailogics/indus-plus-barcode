@@ -110,7 +110,7 @@ const PLANNING_PAGE_KEYS: PageKey[] = ["cut-planning", "cut-report"];
 
 // App-wide pages that belong to no department. Their grants always live under
 // Administration, whichever department the user is browsing.
-const ADMINISTRATION_PAGE_KEYS: PageKey[] = ["audit-log"];
+const ADMINISTRATION_PAGE_KEYS: PageKey[] = ["manage-users", "audit-log"];
 
 // Single source of truth for the permission departments (editor tabs + API
 // validation). Planning isn't a production department, just the /planning

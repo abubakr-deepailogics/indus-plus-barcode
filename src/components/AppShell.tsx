@@ -124,6 +124,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout, can } = useAuth();
   // Admins, or anyone granted Administration > Audit Log > View on a permission card.
   const canViewAuditLog = !!user && can("audit-log", "read");
+  // Admins, or anyone granted Administration > Manage Users > View.
+  const canManageUsers = !!user && can("manage-users", "read");
   const { alert: auditAlert } = useAuditAlert(canViewAuditLog);
   const outsideAppBadge = auditAlert && auditAlert.outsideAppChanges > 0 ? (
     <span
@@ -286,7 +288,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* User Profile and Action Bar */}
         <div className="flex items-center gap-3 sm:gap-6 shrink-0">
-          {user?.isAdmin && (
+          {canManageUsers && (
             <Link
               href="/manage-users"
               className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
@@ -392,7 +394,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
 
-          {user?.isAdmin && (
+          {canManageUsers && (
             <Link
               href="/manage-users"
               onClick={() => setMobileMenuOpen(false)}

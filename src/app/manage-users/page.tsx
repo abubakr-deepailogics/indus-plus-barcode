@@ -39,7 +39,20 @@ const pillButtonClassName =
   "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:pointer-events-none disabled:opacity-40";
 
 export default function ManageUsersPage() {
-  const { user: currentUser, loading: authLoading } = useAuth();
+  const { user: currentUser, loading: authLoading, can } = useAuth();
+  // Administration > Manage Users on a permission card, or admin. The server
+  // enforces the same rules; these only hide what the viewer can't do.
+  const isAdmin = !!currentUser?.isAdmin;
+  const canView = !!currentUser && can("manage-users", "read");
+  const canCreate = canView && can("manage-users", "create");
+  const canEdit = canView && can("manage-users", "update");
+  const canDelete = canView && can("manage-users", "delete");
+  /** Non-admin managers can't change administrator accounts. */
+  const adminLockedReason = useCallback(
+    (u: ManagedUser) =>
+      !isAdmin && u.isAdmin ? "Only administrators can change administrator accounts." : undefined,
+    [isAdmin],
+  );
   const {
     users,
     loading,
@@ -56,7 +69,7 @@ export default function ManageUsersPage() {
   const [deleteConfirmUser, setDeleteConfirmUser] =
     useState<ManagedUser | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
-  const permissionCards = usePermissionCards(!!currentUser?.isAdmin);
+  const permissionCards = usePermissionCards(canView);
   // The card list hides while a card is open in the editor on top of it,
   // and comes back when the editor closes.
   const [cardsListOpen, setCardsListOpen] = useState(false);
@@ -261,6 +274,7 @@ export default function ManageUsersPage() {
           const isSelf = u.id === currentUser?.id;
           return (
             <div className="flex flex-wrap items-center gap-1.5">
+              {isAdmin && (
               <button
                 type="button"
                 className={`${pillButtonClassName} ${
@@ -288,6 +302,8 @@ export default function ManageUsersPage() {
                 <ShieldCheck className="size-3.5" />
                 {u.isAdmin ? "Revoke admin" : "Make admin"}
               </button>
+              )}
+              {canEdit && (
               <button
                 type="button"
                 className={`${pillButtonClassName} ${
@@ -295,9 +311,9 @@ export default function ManageUsersPage() {
                     ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                 }`}
-                disabled={isSelf}
+                disabled={isSelf || !!adminLockedReason(u)}
                 title={
-                  isSelf ? "You cannot disable your own account." : undefined
+                  isSelf ? "You cannot disable your own account." : adminLockedReason(u)
                 }
                 onClick={async () => {
                   setActionError(null);
@@ -317,9 +333,13 @@ export default function ManageUsersPage() {
                 )}
                 {u.isActive ? "Disable" : "Enable"}
               </button>
+              )}
+              {(isSelf || canEdit) && (
               <button
                 type="button"
                 className={`${pillButtonClassName} border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100`}
+                disabled={!isSelf && !!adminLockedReason(u)}
+                title={isSelf ? undefined : adminLockedReason(u)}
                 onClick={() => {
                   setActionError(null);
                   setPasswordUser(u);
@@ -328,21 +348,27 @@ export default function ManageUsersPage() {
                 <KeyRound className="size-3.5" />
                 {isSelf ? "Change password" : "Reset password"}
               </button>
+              )}
+              {canEdit && (
               <UserCardMenu
                 user={u}
                 cards={permissionCards.cards}
                 loading={permissionCards.loading}
-                disabled={u.isAdmin}
-                disabledReason="Admins have full access to every page."
+                disabled={u.isAdmin || (!isAdmin && isSelf)}
+                disabledReason={
+                  u.isAdmin ? "Admins have full access to every page." : "You can't change your own permission card."
+                }
                 className={`${pillButtonClassName} border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 data-[popup-open]:bg-indigo-100`}
                 onToggle={(card, assign) => toggleUserCard(card, u, assign)}
               />
+              )}
+              {canDelete && (
               <button
                 type="button"
                 className={`${pillButtonClassName} border-rose-200 bg-white text-rose-700 hover:bg-rose-50`}
-                disabled={isSelf}
+                disabled={isSelf || !!adminLockedReason(u)}
                 title={
-                  isSelf ? "You cannot delete your own account." : undefined
+                  isSelf ? "You cannot delete your own account." : adminLockedReason(u)
                 }
                 onClick={() => {
                   setActionError(null);
@@ -352,6 +378,7 @@ export default function ManageUsersPage() {
                 <Trash2 className="size-3.5" />
                 Delete
               </button>
+              )}
             </div>
           );
         },
@@ -359,6 +386,10 @@ export default function ManageUsersPage() {
     ],
     [
       currentUser?.id,
+      isAdmin,
+      canEdit,
+      canDelete,
+      adminLockedReason,
       toggleAdmin,
       toggleActive,
       cardNamesByUser,
@@ -367,6 +398,19 @@ export default function ManageUsersPage() {
       toggleUserCard,
     ],
   );
+
+  /** What the viewer may do in the card editor. Managers can't change a card they hold. */
+  function cardEditorAccess(card: PermissionCard | null) {
+    const holds = !!card && !!currentUser && card.userIds.includes(currentUser.id);
+    const lockedByHolding = !isAdmin && holds;
+    return {
+      editable: (card ? canEdit : canCreate) && !lockedByHolding,
+      deletable: canDelete && !lockedByHolding,
+      lockedReason: lockedByHolding
+        ? "You hold this card, so you can't change it."
+        : "You can view this card but not change it.",
+    };
+  }
 
   async function handleConfirmDelete() {
     if (!deleteConfirmUser) return;
@@ -384,7 +428,7 @@ export default function ManageUsersPage() {
 
   if (authLoading) return null;
 
-  if (!currentUser?.isAdmin) {
+  if (!canView) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="max-w-sm text-center">
@@ -431,7 +475,7 @@ export default function ManageUsersPage() {
             <IdCard className="size-4" />
             Permission cards
           </Button>
-          <CreateUserDialog onCreate={createUser} />
+          {canCreate && <CreateUserDialog onCreate={createUser} allowAdmin={isAdmin} />}
         </div>
       </header>
 
@@ -505,7 +549,7 @@ export default function ManageUsersPage() {
         error={permissionCards.error}
         onRetry={permissionCards.reload}
         onClose={() => setCardsListOpen(false)}
-        onCreate={() => setCardEditor({ card: null })}
+        onCreate={canCreate ? () => setCardEditor({ card: null }) : undefined}
         onOpenCard={(card) => setCardEditor({ card })}
       />
       {cardEditor && (
@@ -515,6 +559,7 @@ export default function ManageUsersPage() {
           users={users}
           onSave={permissionCards.saveCard}
           onDelete={permissionCards.deleteCard}
+          {...cardEditorAccess(cardEditor.card)}
           onClose={() => setCardEditor(null)}
         />
       )}

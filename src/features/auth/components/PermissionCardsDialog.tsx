@@ -52,7 +52,8 @@ export function PermissionCardsDialog({
   error: string | null;
   onRetry: () => void;
   onOpenCard: (card: PermissionCard) => void;
-  onCreate: () => void;
+  /** Omit when the viewer can't create cards: the create buttons are hidden. */
+  onCreate?: () => void;
   onClose: () => void;
 }) {
   const usersById = new Map(users.map((u) => [u.id, u]));
@@ -83,14 +84,16 @@ export function PermissionCardsDialog({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                onClick={onCreate}
-                className="gap-2 bg-indigo-700 text-white hover:bg-indigo-800"
-              >
-                <Plus className="size-4" />
-                Create card
-              </Button>
+              {onCreate && (
+                <Button
+                  type="button"
+                  onClick={onCreate}
+                  className="gap-2 bg-indigo-700 text-white hover:bg-indigo-800"
+                >
+                  <Plus className="size-4" />
+                  Create card
+                </Button>
+              )}
             </div>
           </div>
         </DialogHeader>
@@ -132,15 +135,17 @@ export function PermissionCardsDialog({
                 Create a card like &ldquo;Cut Planner&rdquo; once, then assign
                 it to everyone who does that job.
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                className={`mt-4 ${LIGHT_OUTLINE_BUTTON}`}
-                onClick={onCreate}
-              >
-                <Plus data-icon="inline-start" />
-                Create your first card
-              </Button>
+              {onCreate && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={`mt-4 ${LIGHT_OUTLINE_BUTTON}`}
+                  onClick={onCreate}
+                >
+                  <Plus data-icon="inline-start" />
+                  Create your first card
+                </Button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
