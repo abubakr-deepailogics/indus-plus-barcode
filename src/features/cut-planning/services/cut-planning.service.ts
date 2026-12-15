@@ -123,7 +123,7 @@ function sortSizes(a: string, b: string) {
 export async function getCutPlanning(workOrder: string): Promise<CutPlanningData> {
   const trimmedWorkOrder = workOrder.trim();
   if (!trimmedWorkOrder) {
-    return { metadata: null, inseamGroups: [], plans: [] };
+    return { metadata: null, inseamGroups: [], plans: [], generatedCutNos: [] };
   }
 
   const [indusPool, pitPool] = await Promise.all([getPool("indusPlus"), getPool("pitSystem")]);
@@ -244,7 +244,8 @@ export async function getCutPlanning(workOrder: string): Promise<CutPlanningData
       ? { ...plan, sourceInseam: inseamGroups[0].inseam }
       : plan,
   );
-  return { metadata, inseamGroups, plans: plansWithInseam };
+  const generatedCutNos = [...await getAllocatedCutNos(pitPool, trimmedWorkOrder)];
+  return { metadata, inseamGroups, plans: plansWithInseam, generatedCutNos };
 }
 
 function validatePlan(row: CutPlanRow, index: number) {
@@ -597,7 +598,7 @@ export async function generateBundles(
       qty: Math.max(0, row.qty - (allocatedTotals.get(sourceKey(row.cutNo, row.inseam, row.size)) ?? 0)),
     })).filter((row) => row.qty > 0);
     const totalTransactionQty = available.reduce((sum, item) => sum + item.qty, 0);
-    if (totalTransactionQty <= 0) throw new Error("The selected Cut no(s) have no remaining quantity to bundle.");
+    if (totalTransactionQty <= 0) throw new Error(`Cut ${cutNos[0]} already has bundles for its full quantity. Reload the page to refresh the Cut no. list.`);
 
     // One entry per shade slot — a repeated shade ("B1-B1") needs two splits.
     const requiredShades = cutShadeSlots(sourceRows.map((row) => row.shade)).map((slot) => slot.shade);

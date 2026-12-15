@@ -85,7 +85,8 @@ export async function fetchCorReportData(
     styleCode: planning.metadata?.styleCode ?? "",
     styleName: planning.metadata?.styleName ?? "",
     fabricCode: accessFabric || String(firstCutDetail?.Fabric_Code_Main_Body ?? ""),
-    wash: String(firstCutDetail?.Wash ?? ""),
+    // ERP cut detail is often empty for PIT-generated work orders; fall back to the style card BOM.
+    wash: String(firstCutDetail?.Wash ?? "").trim() || planning.metadata?.wash || "",
     willCutQty: Number(firstCutDetail?.Order_Qty_After_Add ?? 0) || willCutQtyFromPlanning,
   };
 

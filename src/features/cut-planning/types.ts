@@ -66,6 +66,8 @@ export type CutPlanningData = {
   metadata: CutPlanningMetadata | null;
   inseamGroups: CutPlanningInseamGroup[];
   plans: CutPlanRow[];
+  /** Lowercased Cut nos. that already have bundles; their quantity is used up. */
+  generatedCutNos: string[];
 };
 
 export type SaveCutPlanningPayload = {

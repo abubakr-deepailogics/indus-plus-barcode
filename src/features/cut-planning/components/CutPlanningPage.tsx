@@ -156,6 +156,8 @@ export default function CutPlanningPage() {
   });
   const [bundleQty, setBundleQty] = useState("");
   const [generatingBundles, setGeneratingBundles] = useState(false);
+  // Shown inside the bundle modal; the page banner sits behind its overlay.
+  const [bundleError, setBundleError] = useState("");
   const [showBundlePreview, setShowBundlePreview] = useState(false);
   const [bundlePreviewIdentity, setBundlePreviewIdentity] = useState<{
     usedSequences: number[];
@@ -473,6 +475,7 @@ export default function CutPlanningPage() {
     selectedFabricWorkOrder === data?.metadata?.workOrder
       ? selectedFabricItem
       : "";
+  const generatedCutNos = useMemo(() => new Set(data?.generatedCutNos ?? []), [data?.generatedCutNos]);
   const bundleCutOptions = useMemo(() => {
     const cuts = new Map<string, { transactionQty: number; shadeValues: string[] }>();
     for (const plan of plans) {
@@ -487,11 +490,18 @@ export default function CutPlanningPage() {
     }
     return [...cuts.entries()]
       // Same slots as the Shade split cards: "B2-B1-B1-B1" shows all four.
-      .map(([cutNo, { transactionQty, shadeValues }]) => ({ cutNo, transactionQty, shades: cutShadeSlots(shadeValues) }))
+      .map(([cutNo, { transactionQty, shadeValues }]) => ({
+        cutNo,
+        transactionQty,
+        shades: cutShadeSlots(shadeValues),
+        // Generation always allocates a cut's whole remaining quantity, so a
+        // cut with any bundles has nothing left to bundle.
+        generated: generatedCutNos.has(cutNo.toLocaleLowerCase()),
+      }))
       .sort((a, b) =>
         a.cutNo.localeCompare(b.cutNo, undefined, { numeric: true }),
       );
-  }, [plans]);
+  }, [generatedCutNos, plans]);
   const selectedBundleTotal = bundleCutOptions.find(({ cutNo }) => cutNo === selectedBundleCut)?.transactionQty ?? 0;
   const toggleBundleCutMenu = () => {
     if (bundleCutMenuOpen) {
@@ -960,11 +970,11 @@ export default function CutPlanningPage() {
     if (!canGenerate) return;
     if (!workOrder || !selectedBundleCut || (!hasShadeSplit && Number(bundleQty) <= 0)) return;
     if (isDirty) {
-      setError("Save Cut Planning before generating bundles so the preview and generated quantities match.");
+      setBundleError("Save Cut Planning before generating bundles so the preview and generated quantities match.");
       return;
     }
     setGeneratingBundles(true);
-    setError("");
+    setBundleError("");
     try {
       const response = await fetch("/api/cut-planning/bundles", {
         method: "POST",
@@ -984,6 +994,11 @@ export default function CutPlanningPage() {
       const body = (await response.json()) as { error?: string; bundles?: Array<{ bundleId: string }> };
       if (!response.ok) throw new Error(body.error || "Failed to generate bundles.");
       setNotice(`${body.bundles?.length ?? 0} bundle(s) generated successfully.`);
+      const generatedCut = selectedBundleCut.toLocaleLowerCase();
+      setData((current) => current && {
+        ...current,
+        generatedCutNos: [...current.generatedCutNos, generatedCut],
+      });
       setShowBundlePreview(false);
       setBundlePreviewIdentity(null);
       setSelectedBundleCut("");
@@ -992,7 +1007,7 @@ export default function CutPlanningPage() {
       setBundleQty("");
       setShowBundleModal(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed to generate bundles.");
+      setBundleError(caught instanceof Error ? caught.message : "Failed to generate bundles.");
     } finally {
       setGeneratingBundles(false);
     }
@@ -1000,7 +1015,7 @@ export default function CutPlanningPage() {
 
   const loadBundlePreview = async () => {
     if (!workOrder) return;
-    setError("");
+    setBundleError("");
     try {
       const response = await fetch(
         `/api/cut-planning/bundles?work_order=${encodeURIComponent(workOrder)}`,
@@ -1021,7 +1036,7 @@ export default function CutPlanningPage() {
       });
       setShowBundlePreview(true);
     } catch (caught) {
-      setError(
+      setBundleError(
         caught instanceof Error ? caught.message : "Unable to prepare the bundle preview.",
       );
     }
@@ -1784,7 +1799,7 @@ export default function CutPlanningPage() {
             New marker row added
           </span>
         )}
-        <button type="button" disabled={!canGenerate} title={canGenerate ? undefined : "You don't have permission to generate bundles."} onClick={() => { setSelectedBundleCut(""); setShadeQuantities({}); setBundleQty(""); setShowBundlePreview(false); setShowBundleModal(true); }} className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={!canGenerate} title={canGenerate ? undefined : "You don't have permission to generate bundles."} onClick={() => { setSelectedBundleCut(""); setShadeQuantities({}); setBundleQty(""); setShowBundlePreview(false); setBundleError(""); setShowBundleModal(true); }} className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
           Generate bundle
         </button>
       </div>
@@ -2841,6 +2856,12 @@ export default function CutPlanningPage() {
                 </div>
               </div>
             )}
+            {bundleError && (
+              <div role="alert" className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                <AlertCircle className="size-4 shrink-0" />
+                <span className="flex-1">{bundleError}</span>
+              </div>
+            )}
             <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => showBundlePreview ? setShowBundlePreview(false) : setShowBundleModal(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">{showBundlePreview ? "Back" : "Cancel"}</button><button type="button" disabled={generatingBundles || !selectedBundleCut || isDirty || (!hasShadeSplit && (!Number.isInteger(Number(bundleQty)) || Number(bundleQty) <= 0 || (selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies))) || (hasShadeSplit && (Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 || !splitCutNamesAreValid))} onClick={() => { if (showBundlePreview) { void generateBundlesFromSelection(); return; } void loadBundlePreview(); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{generatingBundles ? "Generating..." : showBundlePreview ? "Confirm & generate" : "Preview bundles"}</button></div>
           </div>
         </div>
@@ -2866,7 +2887,7 @@ export default function CutPlanningPage() {
               <span>Cut no.</span>
               <span>Shade</span>
             </div>
-            {bundleCutOptions.map(({ cutNo, shades }) => {
+            {bundleCutOptions.map(({ cutNo, shades, generated }) => {
               const selected = selectedBundleCut === cutNo;
               return (
                 <button
@@ -2874,6 +2895,9 @@ export default function CutPlanningPage() {
                   type="button"
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={generated}
+                  disabled={generated}
+                  title={generated ? `Cut ${cutNo} already has bundles.` : undefined}
                   onClick={() => {
                     setSelectedBundleCut(cutNo);
                     setShadeQuantities({});
@@ -2881,13 +2905,16 @@ export default function CutPlanningPage() {
                     setShowBundlePreview(false);
                     setBundleCutMenuOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     selected
                       ? "bg-indigo-50 font-bold text-indigo-800"
                       : "font-semibold text-slate-700 hover:bg-slate-50"
                   }`}
                 >
-                  <span className="truncate">Cut {cutNo}</span>
+                  <span className="truncate">
+                    Cut {cutNo}
+                    {generated && <span className="ml-2 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Bundled</span>}
+                  </span>
                   {shades.length > 0 ? (
                     <span className="flex shrink-0 flex-wrap justify-end gap-1">
                       {shades.map(({ key, shade }) => (
