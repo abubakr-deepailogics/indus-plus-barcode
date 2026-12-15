@@ -530,7 +530,7 @@ export async function generateBundles(
     const sourceRequest = new sql.Request(transaction).input("workOrder", sql.NVarChar, workOrder);
     cutNos.forEach((cutNo, index) => sourceRequest.input(`cut${index}`, sql.NVarChar, cutNo));
     const source = await sourceRequest.query(`
-      SELECT CutNo, SourceInseam, SizeQuantitiesJson, MarkerPlies, Shade, Shrinkage
+      SELECT CutNo, SourceInseam, SizeQuantitiesJson, MarkerNo, MarkerPlies, Shade, Shrinkage
       FROM dbo.CutPlanning
       WHERE WorkOrder = @workOrder AND IsDeleted = 0 AND CutNo IN (${placeholders})
     `);
@@ -548,6 +548,7 @@ export async function generateBundles(
       qty: number;
       shade: string;
       shrinkage: string;
+      markerNo: string;
     }> = [];
     for (const row of source.recordset as Array<Record<string, unknown>>) {
       const cutNo = String(row.CutNo ?? "").trim();
@@ -562,6 +563,7 @@ export async function generateBundles(
             qty,
             shade: String(row.Shade ?? "").trim(),
             shrinkage: String(row.Shrinkage ?? "").trim(),
+            markerNo: String(row.MarkerNo ?? "").trim(),
           });
         }
       }
@@ -634,7 +636,7 @@ export async function generateBundles(
       throw new Error(`Shade plies must equal Marker plies (${markerPlies}).`);
     }
 
-    const createBundle = async (allocations: Array<{ sourceCutNo: string; cutNo: string; inseam: number | null; size: string; shade: string; shrinkage: string; qty: number }>) => {
+    const createBundle = async (allocations: Array<{ sourceCutNo: string; cutNo: string; inseam: number | null; size: string; shade: string; shrinkage: string; markerNo: string; qty: number }>) => {
       const [sequence] = lowestFreeSequences(usedSequences, 1);
       usedSequences.add(sequence);
       const id = formatBundleId(sequence);
@@ -665,14 +667,15 @@ export async function generateBundles(
         .input("inseam", sql.Int, allocations[0]?.inseam ?? null)
         .input("size", sql.NVarChar, allocations[0]?.size ?? null)
         .input("color", sql.NVarChar, planningSnapshot.metadata?.color || null)
-          .input("cutNo", sql.NVarChar, allocations[0]?.cutNo ?? null)
+        .input("cutNo", sql.NVarChar, allocations[0]?.cutNo ?? null)
         .input("bundleId", sql.NVarChar, id)
         .input("bundleQty", sql.Decimal(18, 3), qty)
         .input("shade", sql.NVarChar, allocations[0]?.shade ?? null)
         .input("shrinkage", sql.NVarChar, allocations[0]?.shrinkage ?? null)
+        .input("markerNo", sql.NVarChar, allocations[0]?.markerNo || null)
         .input("createdBy", sql.NVarChar, userEmail || "system")
-        .query(`INSERT INTO dbo.SewingCutReport (BundleGenerationId, WorkOrder, Inseam, Size, Color, CutNo, BundleId, BundleQty, Shade, Shrinkage, CreatedBy)
-          VALUES (@bundleGenerationId, @workOrder, @inseam, @size, @color, @cutNo, @bundleId, @bundleQty, @shade, @shrinkage, @createdBy)`);
+        .query(`INSERT INTO dbo.SewingCutReport (BundleGenerationId, WorkOrder, Inseam, Size, Color, CutNo, BundleId, BundleQty, Shade, Shrinkage, MarkerNo, CreatedBy)
+          VALUES (@bundleGenerationId, @workOrder, @inseam, @size, @color, @cutNo, @bundleId, @bundleQty, @shade, @shrinkage, @markerNo, @createdBy)`);
       for (const allocation of allocations) {
         await new sql.Request(transaction)
           .input("bundleGenerationId", sql.BigInt, bundleId)
@@ -693,7 +696,7 @@ export async function generateBundles(
     if (!isShadeSplit) {
       for (const item of available) {
         for (const qty of splitIntoBundles(item.qty, bundleQty)) {
-          bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: item.cutNo, inseam: item.inseam, size: item.size, shade: item.shade || "UNSHADED", shrinkage: item.shrinkage, qty }]));
+          bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: item.cutNo, inseam: item.inseam, size: item.size, shade: item.shade || "UNSHADED", shrinkage: item.shrinkage, markerNo: item.markerNo, qty }]));
         }
       }
       if (expectedBundleCount != null && bundles.length !== expectedBundleCount) {
@@ -709,7 +712,7 @@ export async function generateBundles(
         // Each shade's plies is its bundle size: ratio 2 × 30 plies → two bundles of 30.
         const shadeQty = (item.qty * allocation.qty) / markerPlies;
         for (const qty of splitIntoBundles(shadeQty, allocation.qty)) {
-          bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: allocation.cutNo, inseam: item.inseam, size: item.size, shade: allocation.shade, shrinkage: item.shrinkage, qty }]));
+          bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: allocation.cutNo, inseam: item.inseam, size: item.size, shade: allocation.shade, shrinkage: item.shrinkage, markerNo: item.markerNo, qty }]));
         }
       }
     }

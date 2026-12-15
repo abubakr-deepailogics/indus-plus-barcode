@@ -84,12 +84,14 @@ export async function GET(request: Request) {
         SELECT
           CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'IsDeleted') IS NULL THEN 0 ELSE 1 END AS HasReportSoftDelete,
           CASE WHEN COL_LENGTH('dbo.BundleGeneration', 'IsDeleted') IS NULL THEN 0 ELSE 1 END AS HasGenerationSoftDelete,
-          CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'IsApproved') IS NULL THEN 0 ELSE 1 END AS HasReportApproval
+          CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'IsApproved') IS NULL THEN 0 ELSE 1 END AS HasReportApproval,
+          CASE WHEN COL_LENGTH('dbo.SewingCutReport', 'MarkerNo') IS NULL THEN 0 ELSE 1 END AS HasReportMarkerNo
       `);
       const schema = softDeleteColumns.recordset[0] as {
         HasReportSoftDelete?: number;
         HasGenerationSoftDelete?: number;
         HasReportApproval?: number;
+        HasReportMarkerNo?: number;
       } | undefined;
       // Migration 056 adds approval. Before it runs, every bundle is treated as
       // approved, matching the pre-approval behaviour.
@@ -115,6 +117,7 @@ export async function GET(request: Request) {
           report.Color,
           report.Shade,
           report.Shrinkage,
+          ${Number(schema?.HasReportMarkerNo) === 1 ? "report.MarkerNo" : "NULL"} AS Marker_No,
           COALESCE(coupons.ActiveCouponCount, 0) AS ActiveCouponCount,
           ${hasApproval ? "CAST(report.IsApproved AS BIT)" : "CAST(1 AS BIT)"} AS IsApproved,
           NULL AS MarkerWidthCm,

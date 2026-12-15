@@ -1,10 +1,10 @@
 import { getPool, sql, cutDetailByFilter } from "@/lib/db";
 import { getCutPlanning } from "./cut-planning.service";
-import { assignSerialRanges, type CorReportBundleRow, type CorReportMeta } from "./cor-report-pdf.service";
+import type { CorReportBundleRow, CorReportMeta } from "./cor-report-pdf.service";
 
 // Same bundle source as /api/open-order's Cut Report branch: generated
 // bundles (dbo.SewingCutReport joined to dbo.BundleGeneration, active rows
-// only) when any exist, otherwise indusPlus's cut-detail view — plus Cut Planning's per-Cut Marker No and indusPlus's cut-detail view
+// only) when any exist, otherwise indusPlus's cut-detail view — plus indusPlus's cut-detail view
 // for header fields (Sale Order No, Wash, Order Qty) that Cut Report itself
 // doesn't carry on the generated-bundle row.
 export async function fetchCorReportData(
@@ -16,7 +16,7 @@ export async function fetchCorReportData(
   const pitPool = await getPool("pitSystem");
   const generatedResult = await pitPool.request().input("wo", sql.NVarChar, workOrder).query(`
     SELECT report.CutNo AS Cut, report.BundleId AS Bundle_Id, report.BundleQty AS Bundle_Qty,
-      report.Inseam, report.Size, report.Color, report.Shade, report.Shrinkage,
+      report.Inseam, report.Size, report.Color, report.Shade, report.Shrinkage, report.MarkerNo AS Marker_No,
       generation.BundleSequence
     FROM dbo.SewingCutReport AS report
     INNER JOIN dbo.BundleGeneration AS generation
@@ -32,9 +32,6 @@ export async function fetchCorReportData(
     getCutPlanning(workOrder),
     getPool("indusPlus"),
   ]);
-  const markerNoByCutNo = new Map(
-    planning.plans.map((plan) => [String(plan.cutNo ?? "").trim().toLowerCase(), String(plan.markerNo ?? "").trim()]),
-  );
 
   // With generated bundles, the ERP cut-detail view only supplies header
   // fields — a work order generated entirely inside Cut Planning/PIT returns
@@ -62,7 +59,7 @@ export async function fetchCorReportData(
     : [...cutDetailRows].sort((a, b) => Number(a.RowId ?? 0) - Number(b.RowId ?? 0));
   if (bundleSourceRows.length === 0) return null;
 
-  const rows: CorReportBundleRow[] = assignSerialRanges(bundleSourceRows.map((row) => ({
+  const rows: CorReportBundleRow[] = bundleSourceRows.map((row) => ({
     cutNo: String(row.Cut ?? ""),
     bundleNo: String(row.Bundle_Id ?? ""),
     size: String(row.Size ?? ""),
@@ -70,9 +67,10 @@ export async function fetchCorReportData(
     color: String(row.Color ?? ""),
     shade: String(row.Shade ?? ""),
     shrinkage: String(row.Shrinkage ?? ""),
-    markerNo: markerNoByCutNo.get(String(row.Cut ?? "").trim().toLowerCase()) ?? "",
+    // Cut Report's per-bundle snapshot; indusPlus cut detail has no Marker No.
+    markerNo: String(row.Marker_No ?? "").trim(),
     bundleQty: Number(row.Bundle_Qty ?? 0),
-  })));
+  }));
 
   const willCutQtyFromPlanning = planning.inseamGroups.reduce(
     (sum, group) => sum + Object.values(group.willCutQuantities).reduce((s, qty) => s + qty, 0),

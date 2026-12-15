@@ -61,31 +61,14 @@ export interface CorReportBundleRow {
   color: string;
   shade: string;
   shrinkage: string;
-  // Cut Planning's Marker No for this cut (not its plies).
+  // Cut Report's Marker No for this bundle (not its plies).
   markerNo: string;
   bundleQty: number;
-  // Piece numbers this bundle covers. Numbering runs on across bundles of the
-  // same cut + inseam + size + shade (see assignSerialRanges).
-  serialFrom: number;
-  serialTo: number;
 }
 
-export function serialRangeLabel(row: Pick<CorReportBundleRow, "serialFrom" | "serialTo" | "bundleQty">): string {
-  return row.bundleQty > 0 ? `${row.serialFrom} TO ${row.serialTo}` : "—";
-}
-
-// Rows must already be in bundle sequence order.
-export function assignSerialRanges<T extends Omit<CorReportBundleRow, "serialFrom" | "serialTo">>(
-  rows: T[],
-): Array<T & { serialFrom: number; serialTo: number }> {
-  const issued = new Map<string, number>();
-  return rows.map((row) => {
-    const key = [row.cutNo, row.inseam, row.size, row.shade].map((v) => v.trim().toLowerCase()).join("|");
-    const qty = Math.max(0, row.bundleQty);
-    const from = (issued.get(key) ?? 0) + 1;
-    issued.set(key, from - 1 + qty);
-    return { ...row, serialFrom: from, serialTo: from - 1 + qty };
-  });
+// Unique N#: every bundle numbers its own pieces 1 to its quantity.
+export function serialRangeLabel(row: Pick<CorReportBundleRow, "bundleQty">): string {
+  return row.bundleQty > 0 ? `1 TO ${row.bundleQty}` : "—";
 }
 
 function sortedCuts(rows: CorReportBundleRow[]): string[] {

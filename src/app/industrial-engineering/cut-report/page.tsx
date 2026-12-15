@@ -65,6 +65,8 @@ interface CutDetailRow {
   IsApproved?: boolean;
   Shade?: string;
   Shrinkage?: string;
+  // Generated (Cut Planning) bundles only; indusPlus cut detail has none.
+  Marker_No?: string | null;
 }
 
 interface StyleBulletinRow {
@@ -336,6 +338,21 @@ export default function OpenOrderPage() {
         size: 80,
       },
       {
+        accessorKey: "Marker_No",
+        meta: { align: "center" },
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title="Marker No"
+            onFilterClick={() => {}}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono">{row.original.Marker_No}</span>
+        ),
+        size: 90,
+      },
+      {
         id: "actions",
         meta: { align: "center" },
         header: "Actions",
@@ -455,7 +472,7 @@ export default function OpenOrderPage() {
     () =>
       hasGeneratedBundles
         ? cutReportColumns
-        : cutReportColumns.filter((column) => column.id !== "actions"),
+        : cutReportColumns.filter((column) => column.id !== "actions" && column.id !== "Marker_No"),
     [cutReportColumns, hasGeneratedBundles],
   );
   const generatedCuts = useMemo(
@@ -1347,6 +1364,7 @@ export default function OpenOrderPage() {
                   { header: "Color", accessor: (row) => row.Color },
                   { header: "Shade", accessor: (row) => row.Shade },
                   { header: "Shrinkage", accessor: (row) => row.Shrinkage },
+                  ...(hasGeneratedBundles ? [{ header: "Marker No", accessor: (row: CutDetailRow) => row.Marker_No }] : []),
                 ],
               }}
               toolbarRightChildren={
@@ -1923,6 +1941,7 @@ export default function OpenOrderPage() {
               <th>COLOR</th>
               <th className="text-center w-16">SHADE</th>
               <th className="text-center w-20">SHRINKAGE</th>
+              {hasGeneratedBundles && <th className="text-center w-20">MARKER NO</th>}
             </tr>
           </thead>
           <tbody>
@@ -1937,6 +1956,7 @@ export default function OpenOrderPage() {
                 <td>{row.Color}</td>
                 <td className="text-center font-bold">{row.Shade}</td>
                 <td className="text-center font-mono">{row.Shrinkage}</td>
+                {hasGeneratedBundles && <td className="text-center font-mono">{row.Marker_No}</td>}
               </tr>
             ))}
             <tr className="print-totals-row">
@@ -1949,7 +1969,7 @@ export default function OpenOrderPage() {
                   0,
                 )}
               </td>
-              <td colSpan={5}></td>
+              <td colSpan={hasGeneratedBundles ? 6 : 5}></td>
             </tr>
           </tbody>
         </table>
