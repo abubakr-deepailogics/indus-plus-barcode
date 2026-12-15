@@ -9,6 +9,7 @@ import path from "node:path";
 // "bold" text below is faux-bolded by re-stroking the glyphs a hair over.
 const FONT_PATH = path.join(process.cwd(), "src/assets/fonts/Roboto-Regular.ttf");
 const BLACK = "#000000";
+const CELL_PADDING = 3;
 
 function boldText(
   doc: PDFKit.PDFDocument,
@@ -27,18 +28,23 @@ function cellText(
   x: number,
   y: number,
   width: number,
-  options?: { bold?: boolean; align?: "left" | "center" | "right" },
+  options?: { bold?: boolean; align?: "left" | "center" | "right"; wrap?: boolean },
 ) {
-  const cellOptions: PDFKit.Mixins.TextOptions = {
-    width: width - 6,
-    align: options?.align ?? "left",
-    lineBreak: false,
-    ellipsis: true,
-  };
+  // pdfkit wraps whenever a width is given (lineBreak: false doesn't stop it);
+  // ellipsis only applies with a height. Unless the caller sized the cell to
+  // fit the wrapped text, clamp to one line so it can't spill into the next row.
+  const cellOptions: PDFKit.Mixins.TextOptions = options?.wrap
+    ? { width: width - CELL_PADDING * 2, align: options.align ?? "left" }
+    : {
+        width: width - CELL_PADDING * 2,
+        align: options?.align ?? "left",
+        height: doc.currentLineHeight(true),
+        ellipsis: true,
+      };
   if (options?.bold) {
-    boldText(doc, text, x + 3, y + 3, cellOptions);
+    boldText(doc, text, x + CELL_PADDING, y + CELL_PADDING, cellOptions);
   } else {
-    doc.text(text, x + 3, y + 3, cellOptions);
+    doc.text(text, x + CELL_PADDING, y + CELL_PADDING, cellOptions);
   }
 }
 
@@ -182,7 +188,7 @@ export async function generateCorSheetPdf(
     // same grid as the client's own form (W/O·Style·P/O / Buyer·Fabric /
     // Will Cut Qty·Wash).
     doc.fontSize(8);
-    const rowHeight = 16;
+    const minRowHeight = 16;
     const headerTop = doc.y;
     const col1 = contentWidth * 0.1;
     const col2 = contentWidth * 0.3;
@@ -198,29 +204,42 @@ export async function generateCorSheetPdf(
     const poLabelWidth = 30;
     const poValueWidth = 50;
 
+    let rowY = headerTop;
     headerRows.forEach(([label1, value1, label2, value2], index) => {
-      const rowY = headerTop + index * rowHeight;
       const isFirstRow = index === 0;
       const valueWidth2 = isFirstRow ? col4 - poLabelWidth - poValueWidth : col4;
+      // Long values (multi-item fabric, long style names) wrap, and the row
+      // grows to fit them instead of overlapping the row below.
+      const fit = (text: string, width: number) =>
+        doc.heightOfString(text, { width: width - CELL_PADDING * 2 }) + CELL_PADDING * 2;
+      const rowHeight = Math.max(
+        minRowHeight,
+        fit(label1, col1),
+        fit(value1, col2),
+        fit(label2, col3),
+        fit(value2, valueWidth2),
+        isFirstRow ? fit(meta.saleOrderNo || "—", poValueWidth) : 0,
+      );
 
       doc.rect(left, rowY, col1, rowHeight).stroke();
       doc.rect(left + col1, rowY, col2, rowHeight).stroke();
       doc.rect(left + col1 + col2, rowY, col3, rowHeight).stroke();
       doc.rect(left + col1 + col2 + col3, rowY, valueWidth2, rowHeight).stroke();
-      cellText(doc, label1, left, rowY, col1, { bold: true });
-      cellText(doc, value1, left + col1, rowY, col2);
-      cellText(doc, label2, left + col1 + col2, rowY, col3, { bold: true });
-      cellText(doc, value2, left + col1 + col2 + col3, rowY, valueWidth2);
+      cellText(doc, label1, left, rowY, col1, { bold: true, wrap: true });
+      cellText(doc, value1, left + col1, rowY, col2, { wrap: true });
+      cellText(doc, label2, left + col1 + col2, rowY, col3, { bold: true, wrap: true });
+      cellText(doc, value2, left + col1 + col2 + col3, rowY, valueWidth2, { wrap: true });
 
       if (isFirstRow) {
         const poX = left + col1 + col2 + col3 + valueWidth2;
         doc.rect(poX, rowY, poLabelWidth, rowHeight).stroke();
         doc.rect(poX + poLabelWidth, rowY, poValueWidth, rowHeight).stroke();
-        cellText(doc, "P/O", poX, rowY, poLabelWidth, { bold: true });
-        cellText(doc, meta.saleOrderNo || "—", poX + poLabelWidth, rowY, poValueWidth);
+        cellText(doc, "P/O", poX, rowY, poLabelWidth, { bold: true, wrap: true });
+        cellText(doc, meta.saleOrderNo || "—", poX + poLabelWidth, rowY, poValueWidth, { wrap: true });
       }
+      rowY += rowHeight;
     });
-    doc.y = headerTop + headerRows.length * rowHeight + 10;
+    doc.y = rowY + 10;
   }
 
   drawPageHeader();
