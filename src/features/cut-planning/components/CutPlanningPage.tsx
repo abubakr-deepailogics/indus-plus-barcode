@@ -25,8 +25,8 @@ import {
   type WorkOrderSearchRow,
 } from "@/components/work-order-search-modal";
 import { useWorkOrderParam } from "@/lib/use-work-order-param";
-import { formatBundleId, lowestFreeSequences } from "@/features/cut-planning/services/bundle-sequence";
-import { cutShadeSlots, defaultSplitCutNo, splitShadeCodes } from "@/features/cut-planning/services/shade-codes";
+import { formatBundleId, lowestFreeSequences, splitIntoBundles } from "@/features/cut-planning/services/bundle-sequence";
+import { cutShadeSlots, defaultSplitCutNo } from "@/features/cut-planning/services/shade-codes";
 import {
   DEFAULT_PLY_TYPE,
   PLY_TYPE_MAX_LENGTH,
@@ -474,19 +474,20 @@ export default function CutPlanningPage() {
       ? selectedFabricItem
       : "";
   const bundleCutOptions = useMemo(() => {
-    const cuts = new Map<string, { transactionQty: number; shades: Set<string> }>();
+    const cuts = new Map<string, { transactionQty: number; shadeValues: string[] }>();
     for (const plan of plans) {
       const cutNo = plan.cutNo.trim();
       if (!cutNo) continue;
       const transactionQty = Object.values(plan.sizeQuantities).reduce((sum, qty) => sum + qty, 0) * plan.markerPlies;
-      const cut = cuts.get(cutNo) ?? { transactionQty: 0, shades: new Set<string>() };
+      const cut = cuts.get(cutNo) ?? { transactionQty: 0, shadeValues: [] };
       cut.transactionQty += transactionQty;
       // Blank shades show as "—" in the Cut no. menu, not "UNSHADED".
-      if (plan.shade.trim()) splitShadeCodes(plan.shade).forEach((shade) => cut.shades.add(shade));
+      if (plan.shade.trim()) cut.shadeValues.push(plan.shade);
       cuts.set(cutNo, cut);
     }
     return [...cuts.entries()]
-      .map(([cutNo, { transactionQty, shades }]) => ({ cutNo, transactionQty, shades: [...shades] }))
+      // Same slots as the Shade split cards: "B2-B1-B1-B1" shows all four.
+      .map(([cutNo, { transactionQty, shadeValues }]) => ({ cutNo, transactionQty, shades: cutShadeSlots(shadeValues) }))
       .sort((a, b) =>
         a.cutNo.localeCompare(b.cutNo, undefined, { numeric: true }),
       );
@@ -574,16 +575,9 @@ export default function CutPlanningPage() {
       });
     });
     if (!hasShadeSplit) {
-      const rows = sourceRows.flatMap((source) => {
-        const bundles: Array<typeof source> = [];
-        let remaining = source.qty;
-        while (remaining > 0) {
-          const bundleAmount = Math.min(qty, remaining);
-          bundles.push({ ...source, qty: bundleAmount });
-          remaining -= bundleAmount;
-        }
-        return bundles;
-      });
+      const rows = sourceRows.flatMap((source) =>
+        splitIntoBundles(source.qty, qty).map((bundleAmount) => ({ ...source, qty: bundleAmount })),
+      );
       const previewIds = previewBundleIds(rows.length);
       return rows.map((row, index) => ({
         ...row,
@@ -594,13 +588,16 @@ export default function CutPlanningPage() {
     const rows = sourceRows.flatMap((source) =>
       effectiveShadeQuantities
         .filter(({ quantity }) => quantity > 0)
-        .map(({ shade, quantity, cutNo }) => ({
-          ...source,
-          shade,
-          cutNo,
+        .flatMap(({ shade, quantity, cutNo }) =>
           // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
-          qty: (source.qty * quantity) / selectedMarkerPlies,
-        })),
+          // Each shade's plies is its bundle size: ratio 2 × 30 plies → two bundles of 30.
+          splitIntoBundles((source.qty * quantity) / selectedMarkerPlies, quantity).map((bundleAmount) => ({
+            ...source,
+            shade,
+            cutNo,
+            qty: bundleAmount,
+          })),
+        ),
     );
     const previewIds = previewBundleIds(rows.length);
     return rows.map((row, index) => ({
@@ -627,7 +624,8 @@ export default function CutPlanningPage() {
     () => ({
       inseams: new Set(bundlePreview.map((row) => row.inseam ?? "—")).size,
       sizes: new Set(bundlePreview.map((row) => row.size)).size,
-      shades: new Set(bundlePreview.map((row) => row.shade || "UNSHADED")).size,
+      // Count shade slots, not distinct codes: each split shade has its own Cut No., so B2/B1/B1/B1 is 4.
+      shades: new Set(bundlePreview.map((row) => `${row.shade || "UNSHADED"}|${row.cutNo}`)).size,
       shrinkages: new Set(bundlePreview.map((row) => row.shrinkage || "—")).size,
     }),
     [bundlePreview],
@@ -974,7 +972,7 @@ export default function CutPlanningPage() {
         body: JSON.stringify({
           workOrder,
           cutNos: [selectedBundleCut],
-          bundleQty: Number(bundleQty),
+          bundleQty: hasShadeSplit ? 0 : Number(bundleQty),
           mergeCuts: false,
           expectedSequences: bundlePreviewIdentity
             ? lowestFreeSequences(bundlePreviewIdentity.usedSequences, bundlePreview.length)
@@ -2778,7 +2776,7 @@ export default function CutPlanningPage() {
             </div>
             <div className="contents">{!hasShadeSplit && <label className="text-sm font-medium text-slate-700">Bundle qty<input type="number" min="1" max={selectedMarkerPlies || undefined} step="1" value={bundleQty} onWheel={preventWheelChange} onChange={(event) => { setBundleQty(event.target.value); setShowBundlePreview(false); }} className="bundle-modal-number mt-1 h-9 w-full rounded-lg border border-slate-300 px-2" /></label>}<div className="flex h-9 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3"><span className="text-xs font-semibold text-slate-500">Marker plies</span><span className="text-sm font-bold tabular-nums text-slate-800">{displayNumber(selectedMarkerPlies)}</span></div><div className="flex h-9 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3"><span className="text-xs font-semibold text-slate-500">Cut total</span><span className="text-sm font-bold tabular-nums text-slate-800">{displayNumber(selectedBundleTotal)}</span></div></div></div>
             {!hasShadeSplit && Number(bundleQty) > 0 && !Number.isInteger(Number(bundleQty)) && <p className="mt-2 text-xs font-medium text-rose-700">Bundle qty must be a whole number.</p>}
-            {selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies && <p className="mt-2 text-xs font-medium text-rose-700">Bundle qty cannot exceed Marker plies ({displayNumber(selectedMarkerPlies)}).</p>}
+            {!hasShadeSplit && selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies && <p className="mt-2 text-xs font-medium text-rose-700">Bundle qty cannot exceed Marker plies ({displayNumber(selectedMarkerPlies)}).</p>}
             {requiresShadeSplit && <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"><div className="flex items-center justify-between"><p className="text-sm font-bold text-slate-800">Shade split <span className="font-normal text-rose-700">(required)</span></p><p className={`text-xs font-semibold ${Math.abs(shadePlyTotal - selectedMarkerPlies) < 0.0001 && splitCutNamesAreValid ? "text-emerald-700" : "text-amber-700"}`}>Plies allocated {displayNumber(shadePlyTotal)} / {displayNumber(selectedMarkerPlies)}</p></div><p className="mt-1 text-xs text-slate-600">Each shade is generated under its own Cut No. Review the default names before generating.</p><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{selectedShadeSlots.map((slot) => <div key={slot.key} className="space-y-2"><label className="block text-xs font-semibold text-slate-600">Shade {slot.shade}· plies<input type="number" min="1" max={selectedMarkerPlies || undefined} step="1" value={shadeQuantities[slot.key] ?? ""} onWheel={preventWheelChange} onChange={(event) => { setShadeQuantities((current) => ({ ...current, [slot.key]: event.target.value })); setShowBundlePreview(false); }} className="bundle-modal-number mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" /></label><label className="block text-xs font-semibold text-slate-600">New Cut No.<input type="text" value={shadeCutNos[slot.key] ?? defaultSplitCutNo(selectedBundleCut, slot)} onChange={(event) => { setShadeCutNos((current) => ({ ...current, [slot.key]: event.target.value })); setShowBundlePreview(false); }} className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm" /></label></div>)}</div>{Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 && <p className="mt-2 text-xs text-amber-700">Shade plies must add up exactly to Marker plies.</p>}{!splitCutNamesAreValid && <p className="mt-2 text-xs text-rose-700">Every shade needs a different Cut No. and at least one ply.</p>}</div>}
               </>
             )}
@@ -2843,7 +2841,7 @@ export default function CutPlanningPage() {
                 </div>
               </div>
             )}
-            <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => showBundlePreview ? setShowBundlePreview(false) : setShowBundleModal(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">{showBundlePreview ? "Back" : "Cancel"}</button><button type="button" disabled={generatingBundles || !selectedBundleCut || isDirty || (!hasShadeSplit && (!Number.isInteger(Number(bundleQty)) || Number(bundleQty) <= 0)) || (!hasShadeSplit && selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies) || (hasShadeSplit && (Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 || !splitCutNamesAreValid))} onClick={() => { if (showBundlePreview) { void generateBundlesFromSelection(); return; } void loadBundlePreview(); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{generatingBundles ? "Generating..." : showBundlePreview ? "Confirm & generate" : "Preview bundles"}</button></div>
+            <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => showBundlePreview ? setShowBundlePreview(false) : setShowBundleModal(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">{showBundlePreview ? "Back" : "Cancel"}</button><button type="button" disabled={generatingBundles || !selectedBundleCut || isDirty || (!hasShadeSplit && (!Number.isInteger(Number(bundleQty)) || Number(bundleQty) <= 0 || (selectedMarkerPlies > 0 && Number(bundleQty) > selectedMarkerPlies))) || (hasShadeSplit && (Math.abs(shadePlyTotal - selectedMarkerPlies) >= 0.0001 || !splitCutNamesAreValid))} onClick={() => { if (showBundlePreview) { void generateBundlesFromSelection(); return; } void loadBundlePreview(); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{generatingBundles ? "Generating..." : showBundlePreview ? "Confirm & generate" : "Preview bundles"}</button></div>
           </div>
         </div>
       )}
@@ -2892,9 +2890,9 @@ export default function CutPlanningPage() {
                   <span className="truncate">Cut {cutNo}</span>
                   {shades.length > 0 ? (
                     <span className="flex shrink-0 flex-wrap justify-end gap-1">
-                      {shades.map((shade) => (
+                      {shades.map(({ key, shade }) => (
                         <span
-                          key={shade}
+                          key={key}
                           className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                             selected
                               ? "bg-indigo-100 text-indigo-700"

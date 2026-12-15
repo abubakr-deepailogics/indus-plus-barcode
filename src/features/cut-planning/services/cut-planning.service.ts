@@ -4,7 +4,7 @@ import {
   sql,
   STYLE_CARD_BOM_CONSUMPTION_TABLE,
 } from "@/lib/db";
-import { formatBundleId, lowestFreeSequences } from "./bundle-sequence";
+import { formatBundleId, lowestFreeSequences, splitIntoBundles } from "./bundle-sequence";
 import { cutShadeSlots } from "./shade-codes";
 import { DEFAULT_PLY_TYPE, PLY_TYPE_MAX_LENGTH } from "../types";
 import type {
@@ -692,11 +692,8 @@ export async function generateBundles(
     const bundles: GeneratedBundle[] = [];
     if (!isShadeSplit) {
       for (const item of available) {
-        let remaining = item.qty;
-        while (remaining > 0) {
-          const qty = Math.min(bundleQty, remaining);
+        for (const qty of splitIntoBundles(item.qty, bundleQty)) {
           bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: item.cutNo, inseam: item.inseam, size: item.size, shade: item.shade || "UNSHADED", shrinkage: item.shrinkage, qty }]));
-          remaining -= qty;
         }
       }
       if (expectedBundleCount != null && bundles.length !== expectedBundleCount) {
@@ -709,8 +706,9 @@ export async function generateBundles(
     for (const item of available) {
       for (const allocation of shadeAllocations) {
         // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
-        const qty = (item.qty * allocation.qty) / markerPlies;
-        if (qty > 0) {
+        // Each shade's plies is its bundle size: ratio 2 × 30 plies → two bundles of 30.
+        const shadeQty = (item.qty * allocation.qty) / markerPlies;
+        for (const qty of splitIntoBundles(shadeQty, allocation.qty)) {
           bundles.push(await createBundle([{ sourceCutNo: item.cutNo, cutNo: allocation.cutNo, inseam: item.inseam, size: item.size, shade: allocation.shade, shrinkage: item.shrinkage, qty }]));
         }
       }
