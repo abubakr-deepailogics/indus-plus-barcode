@@ -1,0 +1,1 @@
+{"time":"2026-12-16T04:58:27.598Z","level":"warn","msg":"Audit log: data changed outside the app in the last 24 hours","total":4,"byTableAndLogin":[{"tableName":"CutPlanning","dbLogin":"sa","count":4}]}
