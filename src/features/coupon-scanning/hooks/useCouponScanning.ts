@@ -15,6 +15,7 @@ import {
   PhotoCodeStatus,
 } from "../types";
 import * as couponScanningService from "../services/coupon-scanning.service";
+import { reportClientError } from "@/lib/logger/client";
 
 const EMPTY_ROW_COUNT = 10;
 
@@ -161,7 +162,7 @@ export function useCouponScanning() {
     const audio = alreadyScannedAudioRef.current;
     audio.currentTime = 0;
     audio.play().catch((err) => {
-      console.error("Failed to play already-scanned alert sound:", err);
+      reportClientError("Failed to play already-scanned alert sound:", err);
     });
   }, []);
 
@@ -231,7 +232,7 @@ export function useCouponScanning() {
   // just the one being typed into) on every keystroke anywhere in the form.
   const fetchWorkerSuggestions = useCallback((query: string) => {
     return couponScanningService.fetchWorkerSuggestions(query).catch((err) => {
-      console.error("Worker suggestions fetch error:", err);
+      reportClientError("Worker suggestions fetch error:", err);
       return [];
     });
   }, []);
@@ -240,7 +241,7 @@ export function useCouponScanning() {
     return couponScanningService
       .fetchWorkOrderSuggestions(query, activeDepartment)
       .catch((err) => {
-        console.error("WO suggestions fetch error:", err);
+        reportClientError("WO suggestions fetch error:", err);
         return [];
       });
   }, [activeDepartment]);
@@ -251,7 +252,7 @@ export function useCouponScanning() {
       return couponScanningService
         .fetchBundleSuggestions(workOrder, query, activeDepartment)
         .catch((err) => {
-          console.error("Bundle suggestions fetch error:", err);
+          reportClientError("Bundle suggestions fetch error:", err);
           return [];
         });
     },
@@ -264,7 +265,7 @@ export function useCouponScanning() {
       return couponScanningService
         .fetchOpSuggestions(workOrder, query, activeDepartment)
         .catch((err) => {
-          console.error("Op suggestions fetch error:", err);
+          reportClientError("Op suggestions fetch error:", err);
           return [];
         });
     },
@@ -277,7 +278,7 @@ export function useCouponScanning() {
       return couponScanningService
         .fetchCutSuggestions(workOrder, query, activeDepartment)
         .catch((err) => {
-          console.error("Cut suggestions fetch error:", err);
+          reportClientError("Cut suggestions fetch error:", err);
           return [];
         });
     },
@@ -461,7 +462,7 @@ export function useCouponScanning() {
       );
       setShowSuccessModal(true);
     } catch (err) {
-      console.error("Combined search and scan error:", err);
+      reportClientError("Combined search and scan error:", err);
       setIsScanning(false);
       setErrorMessage(
         getErrorMessage(
@@ -636,7 +637,7 @@ export function useCouponScanning() {
       }
       return result;
     } catch (err) {
-      console.error("Batch scan error:", err);
+      reportClientError("Batch scan error:", err);
       raiseError(
         getErrorMessage(err, "An unexpected error occurred while scanning."),
       );
@@ -937,7 +938,7 @@ export function useCouponScanning() {
         );
       }
     } catch (err) {
-      console.error("Failed to fetch worker scan stats:", err);
+      reportClientError("Failed to fetch worker scan stats:", err);
     }
   };
 
@@ -961,7 +962,7 @@ export function useCouponScanning() {
         setSection("");
       }
     } catch (err) {
-      console.error("Employee fetch by code error:", err);
+      reportClientError("Employee fetch by code error:", err);
     }
   };
 
@@ -1016,7 +1017,7 @@ export function useCouponScanning() {
         ),
       );
     } catch (err) {
-      console.error("Coupon lookup error:", err);
+      reportClientError("Coupon lookup error:", err);
       setScanError(
         getErrorMessage(err, "An unexpected error occurred while scanning."),
       );

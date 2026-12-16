@@ -4,14 +4,22 @@ import {
 } from "@/features/wages/services/wage-builder.service";
 import { findOverlappingWage } from "@/features/wages/services/wage-lock.service";
 import { isCouponDepartment, type CouponDepartment } from "@/lib/department-classification";
+import { requirePermission } from "@/lib/require-session";
+import type { PermissionDepartment } from "@/features/auth/types";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
+
+function wagePermissionDepartment(department: CouponDepartment): PermissionDepartment {
+  return department === "washing" || department === "finishing" ? department : "sewing";
+}
 
 // ── GET /api/wages/preview?from=yyyy-MM-dd&to=yyyy-MM-dd ─────────────────────
 // What the create-wages modal shows before locking a tenure: how many orders
 // and coupons it covers, and what it totals. Runs the same builder POST does,
 // so the confirmed numbers are the written ones.
-export async function GET(request: Request) {
+export const GET = withRoute(async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
 
   const tenure = validateTenure(searchParams.get("from"), searchParams.get("to"));
@@ -22,6 +30,7 @@ export async function GET(request: Request) {
   if (!isCouponDepartment(department)) {
     return Response.json({ error: "Invalid department." }, { status: 400 });
   }
+  await requirePermission(wagePermissionDepartment(department), "wages", "create");
 
   try {
     // Surfaced as part of the preview so the modal can warn before the user
@@ -42,10 +51,10 @@ export async function GET(request: Request) {
         : null,
     });
   } catch (err: unknown) {
-    console.error("GET /api/wages/preview error:", err);
+    logger.error("GET /api/wages/preview error:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "Internal Server Error" },
       { status: 500 },
     );
   }
-}
+});

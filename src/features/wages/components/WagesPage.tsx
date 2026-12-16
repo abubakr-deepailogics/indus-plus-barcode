@@ -10,6 +10,8 @@ import {
   Search,
   ShieldAlert,
   CheckCircle2,
+  Lock,
+  Unlock,
   Trash2,
   ArrowLeft,
 } from "lucide-react";
@@ -23,6 +25,7 @@ import {
   deleteWages,
   fetchWageTitleSuggestions,
   fetchWages,
+  setWageLock,
 } from "../services/wages.service";
 import type { WagesBatch, WageRow } from "../types";
 
@@ -78,7 +81,7 @@ function currentPayCycleStart(): Date {
 }
 
 export function WagesPage() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { department } = useDepartment();
   const [title, setTitle] = useState("");
   // Default tenure, before the user edits anything: the current pay cycle
@@ -94,6 +97,7 @@ export function WagesPage() {
   const [hasSearched, setHasSearched] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState<number | null>(null);
+  const [isUpdatingLock, setIsUpdatingLock] = useState<number | null>(null);
   const [msg, setMsg] = useState<{
     type: "success" | "error";
     message: string;
@@ -199,10 +203,39 @@ export function WagesPage() {
     [isDeleting, department],
   );
 
+  const handleLockChange = useCallback(
+    async (batch: WagesBatch) => {
+      if (isUpdatingLock !== null) return;
+      setIsUpdatingLock(batch.WageId);
+      setMsg(null);
+      const res = await setWageLock({
+        wageId: batch.WageId,
+        isLocked: !batch.IsLocked,
+        department,
+      });
+      if (!res.ok) {
+        setMsg({ type: "error", message: res.error });
+      } else {
+        setMsg({ type: "success", message: res.message });
+        setBatches((previous) =>
+          previous.map((item) =>
+            item.WageId === batch.WageId ? { ...item, IsLocked: !batch.IsLocked } : item,
+          ),
+        );
+      }
+      setIsUpdatingLock(null);
+    },
+    [department, isUpdatingLock],
+  );
+
+  const canCreateWages = can("wages", "create");
+  const canManageWageLocks = can("wages", "update");
+  const canDeleteWages = can("wages", "delete");
+
   return (
     <div
       data-client-brand
-      className="flex flex-col gap-6 [&_thead_th]:border-b [&_thead_th]:border-slate-200 [&_thead_th]:bg-slate-50 [&_thead_th]:py-3 [&_thead_th]:text-[10px] [&_thead_th]:font-semibold [&_thead_th]:uppercase [&_thead_th]:tracking-wide [&_thead_th]:text-slate-500 [&_tbody_td]:py-2.5 [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-50/30 [&_tfoot_tr]:border-t-2 [&_tfoot_tr]:border-slate-300 [&_tfoot_tr]:bg-slate-100 [&_tfoot_tr]:font-semibold [&_tfoot_tr]:text-slate-900"
+      className="flex flex-col gap-6 [&_thead_th]:border-b [&_thead_th]:border-slate-200 [&_thead_th]:bg-slate-50 [&_thead_th]:py-3 [&_thead_th]:text-[10px] [&_thead_th]:font-semibold [&_thead_th]:uppercase [&_thead_th]:tracking-wide [&_thead_th]:text-slate-500 [&_tbody_td]:py-2.5 [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-50/30"
     >
       {/* Header */}
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -216,14 +249,17 @@ export function WagesPage() {
             </h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-800"
-            >
-              <Coins className="w-3.5 h-3.5" />
-              Create Wages
-            </button>
+            <span title={canCreateWages ? undefined : "You don't have permission to create wages."}>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                disabled={!canCreateWages}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                Create Wages
+              </button>
+            </span>
           </div>
         </div>
 
@@ -430,6 +466,12 @@ export function WagesPage() {
               {batch.FromDate?.slice(0, 10)} →{" "}
               {batch.ToDate?.slice(0, 10) ?? "—"}
             </span>
+            {batch.IsLocked && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">
+                <Lock className="size-3" />
+                Locked
+              </span>
+            )}
             {batch.CreatedBy && (
               <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">
                 {batch.CreatedBy}
@@ -439,19 +481,48 @@ export function WagesPage() {
               Rs. {formatAmount(Number(batch.TotalAmount))}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => handleDelete(batch.WageId)}
-            disabled={isDeleting === batch.WageId}
-            className="flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isDeleting === batch.WageId ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Trash2 className="w-3 h-3" />
+          <div className="flex items-center gap-2">
+            {canManageWageLocks && (
+              <button
+                type="button"
+                onClick={() => void handleLockChange(batch)}
+                disabled={isUpdatingLock !== null}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-amber-200 bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-amber-800 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isUpdatingLock === batch.WageId ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : batch.IsLocked ? (
+                  <Unlock className="w-3 h-3" />
+                ) : (
+                  <Lock className="w-3 h-3" />
+                )}
+                {batch.IsLocked ? "Unlock" : "Lock"}
+              </button>
             )}
-            Delete
-          </button>
+            <span
+              title={
+                batch.IsLocked
+                  ? "Unlock this wage before deleting it."
+                  : canDeleteWages
+                    ? undefined
+                    : "You don't have permission to delete wages."
+              }
+            >
+              <button
+                type="button"
+                onClick={() => handleDelete(batch.WageId)}
+                disabled={isDeleting === batch.WageId || batch.IsLocked || !canDeleteWages}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeleting === batch.WageId ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3 h-3" />
+                )}
+                Delete
+              </button>
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto">

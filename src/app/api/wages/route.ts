@@ -5,8 +5,18 @@ import {
 } from "@/features/wages/services/wage-builder.service";
 import { findOverlappingWage } from "@/features/wages/services/wage-lock.service";
 import { isCouponDepartment, type CouponDepartment } from "@/lib/department-classification";
+import { requirePermission, AuthError } from "@/lib/require-session";
+import type { PermissionDepartment } from "@/features/auth/types";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
+
+function wagePermissionDepartment(department: CouponDepartment): PermissionDepartment {
+  // Cutting wages are managed through the Sewing workspace, and GDP follows
+  // the existing client-side GDP -> Sewing permission mapping.
+  return department === "washing" || department === "finishing" ? department : "sewing";
+}
 
 // ── GET ──────────────────────────────────────────────────────────────────────
 // ?wageId=<n>               → rows for a specific wage batch
@@ -14,7 +24,7 @@ export const dynamic = "force-dynamic";
 //   &from=yyyy-MM-dd &to=yyyy-MM-dd  (optional date filters)
 // ?title=<text>             → wage batches whose title contains this text
 // ?from=<d> &to=<d>         → all wage batches in the date range
-export async function GET(request: Request) {
+export const GET = withRoute(async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const wageIdStr = searchParams.get("wageId") || "";
   const employeeCode = searchParams.get("employeeCode") || "";
@@ -26,6 +36,8 @@ export async function GET(request: Request) {
   if (!isCouponDepartment(department)) {
     return Response.json({ error: "Invalid department." }, { status: 400 });
   }
+
+  await requirePermission(wagePermissionDepartment(department), "wages", "read");
 
   try {
     const pool = await getPool("pitSystem");
@@ -44,7 +56,7 @@ export async function GET(request: Request) {
           .input("department", sql.NVarChar, department)
           .query(`
             SELECT WageId, Title, FromDate, ToDate, TotalCoupons AS TotalRows,
-                   TotalQty, TotalAmount, CreatedBy, CreatedAt
+                   TotalQty, TotalAmount, IsLocked, CreatedBy, CreatedAt
             FROM dbo.EmployeeWages
             WHERE WageId = @wageId AND Department = @department
           `),
@@ -67,7 +79,7 @@ export async function GET(request: Request) {
       }
 
       return Response.json({
-        wages: [{ ...headerRes.recordset[0], rows: rowsRes.recordset.map(mapRow) }],
+        wages: [mapBatch(headerRes.recordset[0], rowsRes.recordset.map(mapRow))],
       });
     }
 
@@ -105,7 +117,7 @@ export async function GET(request: Request) {
 
     const headersRes = await req.query(`
       SELECT TOP 50 WageId, Title, FromDate, ToDate, TotalCoupons AS TotalRows,
-             TotalQty, TotalAmount, CreatedBy, CreatedAt
+             TotalQty, TotalAmount, IsLocked, CreatedBy, CreatedAt
       FROM dbo.EmployeeWages
       ${where}
       ORDER BY CreatedAt DESC
@@ -139,20 +151,19 @@ export async function GET(request: Request) {
       rowsByWageId.get(wId)!.push(mapRow(row));
     }
 
-    const wages = headersRes.recordset.map((h) => ({
-      ...h,
-      rows: rowsByWageId.get(Number(h.WageId)) ?? [],
-    }));
+    const wages = headersRes.recordset.map((h) =>
+      mapBatch(h, rowsByWageId.get(Number(h.WageId)) ?? []),
+    );
 
     return Response.json({ wages });
   } catch (err: unknown) {
-    console.error("GET /api/wages error:", err);
+    logger.error("GET /api/wages error:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "Internal Server Error" },
       { status: 500 },
     );
   }
-}
+});
 
 // ── POST ─────────────────────────────────────────────────────────────────────
 // Body: { title, from, to, createdBy? }
@@ -161,7 +172,7 @@ export async function GET(request: Request) {
 // every scanned coupon in the range (no client-supplied rows, no filters), so
 // what the confirm modal previewed is exactly what gets written. Scanning is
 // then locked for the tenure — see wage-lock.service.
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   try {
     const body = await request.json();
 
@@ -170,6 +181,7 @@ export async function POST(request: Request) {
     if (!isCouponDepartment(department)) {
       return Response.json({ error: "Invalid department." }, { status: 400 });
     }
+    await requirePermission(wagePermissionDepartment(department), "wages", "create");
     if (!title) {
       return Response.json({ error: "A wage title is required." }, { status: 400 });
     }
@@ -236,10 +248,13 @@ export async function POST(request: Request) {
       .input("createdBy", sql.NVarChar, createdBy)
       .input("department", sql.NVarChar, department)
       .query(`
+        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+        DECLARE @out TABLE (WageId INT);
         INSERT INTO dbo.EmployeeWages
           (Title, FromDate, ToDate, TotalCoupons, TotalQty, TotalAmount, CreatedBy, CreatedAt, Department)
-        OUTPUT inserted.WageId
+        OUTPUT inserted.WageId INTO @out (WageId)
         VALUES (@title, @fromDate, @toDate, @totalRows, @totalQty, @totalAmount, @createdBy, GETDATE(), @department);
+        SELECT WageId FROM @out;
       `);
 
     const wageId = headerResult.recordset[0]?.WageId as number;
@@ -308,18 +323,21 @@ export async function POST(request: Request) {
       message: "Wages created successfully.",
     });
   } catch (err: unknown) {
-    console.error("POST /api/wages error:", err);
+    if (err instanceof AuthError) {
+      return Response.json({ error: err.message }, { status: err.status });
+    }
+    logger.error("POST /api/wages error:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "Internal Server Error" },
       { status: 500 },
     );
   }
-}
+});
 
 // ── DELETE ───────────────────────────────────────────────────────────────────
 // ?wageId=<n>  — hard-deletes the wage batch (cascade removes EmployeeWageRows)
 // and clears WageId on its coupons, which reopens the tenure for scanning.
-export async function DELETE(request: Request) {
+export const DELETE = withRoute(async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   const wageIdStr = searchParams.get("wageId") || "";
   const department = (searchParams.get("department") || "sewing").trim().toLowerCase();
@@ -340,25 +358,48 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "Invalid wageId." }, { status: 400 });
   }
 
+  await requirePermission(wagePermissionDepartment(department), "wages", "delete");
+
   try {
     const pool = await getPool("pitSystem");
 
-    // Clear coupon links first, then hard-delete (cascade handles rows table)
+    // The condition is deliberately in the DELETE itself, rather than only
+    // checked by the UI, so a stale tab or direct API call cannot remove a
+    // wage that was locked by another user.
     const result = await pool
       .request()
       .input("wageId", sql.Int, wageId)
       .input("department", sql.NVarChar, department)
       .query(`
+        DECLARE @deleted TABLE (WageId INT);
+
+        DELETE FROM dbo.EmployeeWages
+        OUTPUT deleted.WageId INTO @deleted (WageId)
+        WHERE WageId = @wageId
+          AND Department = @department
+          AND IsLocked = 0;
+
         UPDATE dbo.QrCode_Coupon
         SET WageId = NULL
-        WHERE WageId = @wageId AND Department = @department;
+        WHERE WageId IN (SELECT WageId FROM @deleted)
+          AND Department = @department;
 
-        DELETE FROM dbo.EmployeeWages WHERE WageId = @wageId AND Department = @department;
-        SELECT @@ROWCOUNT AS Deleted;
+        SELECT
+          CASE WHEN EXISTS (SELECT 1 FROM @deleted) THEN 1 ELSE 0 END AS Deleted,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM dbo.EmployeeWages
+            WHERE WageId = @wageId AND Department = @department AND IsLocked = 1
+          ) THEN 1 ELSE 0 END AS IsLocked;
       `);
 
     const deleted = Number(result.recordset?.[0]?.Deleted ?? 0);
     if (deleted === 0) {
+      if (Boolean(result.recordset?.[0]?.IsLocked)) {
+        return Response.json(
+          { error: "This wage is locked and cannot be deleted until it is unlocked." },
+          { status: 409 },
+        );
+      }
       return Response.json({ error: "Wage record not found." }, { status: 404 });
     }
 
@@ -367,13 +408,68 @@ export async function DELETE(request: Request) {
       message: `Wage batch #${wageId} deleted — scanning reopened for its tenure.`,
     });
   } catch (err: unknown) {
-    console.error("DELETE /api/wages error:", err);
+    logger.error("DELETE /api/wages error:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "Internal Server Error" },
       { status: 500 },
     );
   }
-}
+});
+
+// Body: { wageId, isLocked, department }
+// Only users explicitly granted Wages > Lock / unlock wages can change this state.
+export const PATCH = withRoute(async function PATCH(request: Request) {
+  try {
+    const body = await request.json().catch(() => null);
+    const wageId = body?.wageId;
+    const isLocked = body?.isLocked;
+    const department = String(body?.department || "").trim().toLowerCase();
+
+    if (!Number.isSafeInteger(wageId) || wageId <= 0) {
+      return Response.json({ error: "A valid wageId is required." }, { status: 400 });
+    }
+    if (typeof isLocked !== "boolean") {
+      return Response.json({ error: "isLocked must be true or false." }, { status: 400 });
+    }
+    if (!isCouponDepartment(department)) {
+      return Response.json({ error: "Invalid department." }, { status: 400 });
+    }
+
+    await requirePermission(
+      wagePermissionDepartment(department),
+      "wages",
+      "update",
+    );
+
+    const pool = await getPool("pitSystem");
+    const result = await pool
+      .request()
+      .input("wageId", sql.Int, wageId)
+      .input("department", sql.NVarChar, department)
+      .input("isLocked", sql.Bit, isLocked)
+      .query(`
+        UPDATE dbo.EmployeeWages
+        SET IsLocked = @isLocked
+        WHERE WageId = @wageId AND Department = @department;
+        SELECT @@ROWCOUNT AS Updated;
+      `);
+
+    if (Number(result.recordset?.[0]?.Updated ?? 0) === 0) {
+      return Response.json({ error: "Wage record not found." }, { status: 404 });
+    }
+
+    return Response.json({
+      ok: true,
+      message: `Wage batch #${wageId} ${isLocked ? "locked" : "unlocked"}.`,
+    });
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return Response.json({ error: err.message }, { status: err.status });
+    }
+    logger.error("PATCH /api/wages error:", err);
+    return Response.json({ error: "Failed to update the wage lock." }, { status: 500 });
+  }
+});
 
 // Detail rows come back straight from SQL; normalise the numerics so the
 // client never has to guard against mssql's decimal-as-string.
@@ -389,5 +485,16 @@ function mapRow(r: Record<string, unknown>) {
     bundleCount: Number(r.bundleCount) || 0,
     qty: Number(r.qty) || 0,
     totalPay: Number(r.totalPay) || 0,
+  };
+}
+
+function mapBatch(
+  batch: Record<string, unknown>,
+  rows: ReturnType<typeof mapRow>[],
+) {
+  return {
+    ...batch,
+    IsLocked: Boolean(batch.IsLocked),
+    rows,
   };
 }

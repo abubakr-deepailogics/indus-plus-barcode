@@ -6,8 +6,10 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
+  Coins,
   Droplets,
   Eye,
+  History,
   Layers,
   Paperclip,
   Pencil,
@@ -48,7 +50,9 @@ const PAGE_ICONS: Record<PageKey, LucideIcon> = {
   "coupon-tracing-unscan": RotateCcw,
   "rework-coupon": RotateCcw,
   reports: BarChart3,
+  wages: Coins,
   "manage-users": Users,
+  "audit-log": History,
 };
 
 const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
@@ -62,8 +66,10 @@ const PAGE_DESCRIPTIONS: Record<PageKey, string> = {
   "coupon-tracing": "Find coupons and manage coupon records.",
   "coupon-tracing-unscan": "Reverse coupon scans when permitted.",
   "rework-coupon": "Create coupons for rework bundles.",
-  reports: "View production and wage reports.",
+  reports: "View production reports.",
+  wages: "View and manage employee wage batches.",
   "manage-users": "Manage user accounts and access.",
+  "audit-log": "See who changed which records, and sign-ins.",
 };
 
 const OPERATION_ICONS: Record<PageOperation, LucideIcon> = {
@@ -123,6 +129,11 @@ function operationDescription(
   if (pageKey === "washing-cut-report" && operation === "delete") {
     return "Remove a saved cut row while keeping its audit history.";
   }
+  if (pageKey === "wages" && operation === "update") {
+    return "Lock or unlock a wage batch. Locked wages cannot be deleted.";
+  }
+  if (pageKey === "wages" && operation === "create") return "Create a new wage batch.";
+  if (pageKey === "wages" && operation === "delete") return "Delete an unlocked wage batch.";
   return OPERATION_DESCRIPTIONS[operation];
 }
 

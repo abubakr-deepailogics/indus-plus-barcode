@@ -29,8 +29,11 @@ import { LIGHT_OUTLINE_BUTTON } from "@/features/auth/components/dialog-styles";
 
 export function CreateUserDialog({
   onCreate,
+  allowAdmin = true,
 }: {
   onCreate: (input: CreateUserInput) => Promise<unknown>;
+  /** False for user managers who aren't administrators: they can't create admins. */
+  allowAdmin?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
@@ -53,7 +56,7 @@ export function CreateUserDialog({
     setError(null);
     setSubmitting(true);
     try {
-      await onCreate({ email, displayName, password, isAdmin });
+      await onCreate({ email, displayName, password, isAdmin: allowAdmin && isAdmin });
       setOpen(false);
       reset();
     } catch (err) {
@@ -178,6 +181,7 @@ export function CreateUserDialog({
             </p>
           </div>
 
+          {allowAdmin && (
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3.5 transition-colors hover:border-indigo-200 hover:bg-indigo-50/40 has-[:checked]:border-indigo-300 has-[:checked]:bg-indigo-50/50">
             <input
               type="checkbox"
@@ -197,6 +201,7 @@ export function CreateUserDialog({
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-slate-400" />
             </span>
           </label>
+          )}
 
           {error && (
             <div

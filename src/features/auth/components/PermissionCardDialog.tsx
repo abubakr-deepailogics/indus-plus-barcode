@@ -114,6 +114,9 @@ export function PermissionCardDialog({
   onClose,
   onSave,
   onDelete,
+  editable = true,
+  deletable = true,
+  lockedReason,
 }: {
   card: PermissionCard | null;
   /** All cards, to tell who keeps access from another card on delete. */
@@ -122,6 +125,12 @@ export function PermissionCardDialog({
   onClose: () => void;
   onSave: (id: number | null, input: PermissionCardInput) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  /** False: the card opens read-only (no Save). */
+  editable?: boolean;
+  /** False: no "Delete card". */
+  deletable?: boolean;
+  /** Shown in the footer when the card is read-only, to say why. */
+  lockedReason?: string;
 }) {
   const initial = useMemo(
     () => ({
@@ -152,7 +161,8 @@ export function PermissionCardDialog({
     description.trim() !== initial.description ||
     !sameSet(granted, initial.granted) ||
     !sameSet(members, initial.members);
-  const canSave = !busy && name.trim().length > 0 && (isNew || isDirty);
+  const canSave = editable && !busy && name.trim().length > 0 && (isNew || isDirty);
+  const locked = !editable || !!busy;
 
   function toggleKeys(keys: string[], checked: boolean) {
     setGranted((previous) => {
@@ -260,6 +270,7 @@ export function PermissionCardDialog({
                 maxLength={100}
                 placeholder="e.g. Cut Planner"
                 onChange={(e) => setName(e.target.value)}
+                readOnly={!editable}
                 className="h-9 rounded-lg border-slate-200 bg-white text-sm text-slate-900 dark:bg-white"
               />
             </div>
@@ -277,6 +288,7 @@ export function PermissionCardDialog({
                 maxLength={300}
                 placeholder="Who is this card for?"
                 onChange={(e) => setDescription(e.target.value)}
+                readOnly={!editable}
                 className="h-9 rounded-lg border-slate-200 bg-white text-sm text-slate-900 dark:bg-white"
               />
             </div>
@@ -318,20 +330,20 @@ export function PermissionCardDialog({
           <PermissionEditor
             granted={granted}
             onChange={toggleKeys}
-            disabled={!!busy}
+            disabled={locked}
           />
         ) : (
           <MembersPanel
             users={users}
             members={members}
-            disabled={!!busy}
+            disabled={locked}
             onToggle={toggleMember}
           />
         )}
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-slate-50/80 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
           <div className="flex min-h-5 items-center gap-3 text-xs">
-            {!isNew && (
+            {!isNew && deletable && (
               <Button
                 type="button"
                 size="sm"
@@ -347,7 +359,9 @@ export function PermissionCardDialog({
                 Delete card
               </Button>
             )}
-            {error ? (
+            {!editable ? (
+              <span className="text-slate-500">{lockedReason ?? "You can view this card but not change it."}</span>
+            ) : error ? (
               <span className="flex items-center gap-2 text-rose-700">
                 <AlertCircle className="size-4 shrink-0" />
                 {error}
@@ -374,6 +388,7 @@ export function PermissionCardDialog({
             >
               Cancel
             </Button>
+            {editable && (
             <Button
               type="button"
               disabled={!canSave}
@@ -391,6 +406,7 @@ export function PermissionCardDialog({
                   ? "Create card"
                   : "Save card"}
             </Button>
+            )}
           </div>
         </div>
 

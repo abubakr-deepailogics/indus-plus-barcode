@@ -53,6 +53,7 @@ import { useAuth } from "@/features/auth/context/auth-context";
 import { RequirePermission } from "@/features/auth/components/RequirePermission";
 import { ModulePageHeader } from "@/components/ModulePageHeader";
 import { useDepartment } from "@/lib/department-context";
+import { reportClientError } from "@/lib/logger/client";
 
 interface CouponRow {
   Id: string | null;
@@ -192,7 +193,7 @@ export default function CouponTracingPage() {
         return await response.json();
       }
     } catch (err) {
-      console.error("Op suggestions fetch error:", err);
+      reportClientError("Op suggestions fetch error:", err);
     }
     return [];
   };
@@ -208,7 +209,7 @@ export default function CouponTracingPage() {
         return await response.json();
       }
     } catch (err) {
-      console.error("Bundle suggestions fetch error:", err);
+      reportClientError("Bundle suggestions fetch error:", err);
     }
     return [];
   };
@@ -676,7 +677,7 @@ export default function CouponTracingPage() {
         if (!cancelled) setSectionOptions(sections);
       })
       .catch((err) => {
-        console.error("Section suggestions fetch error:", err);
+        reportClientError("Section suggestions fetch error:", err);
         if (!cancelled) setSectionOptions([]);
       });
     return () => {

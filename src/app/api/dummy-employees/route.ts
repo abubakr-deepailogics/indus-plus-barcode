@@ -1,21 +1,23 @@
 import { getPool, sql, OPERATIONS_CATALOG_TABLE } from "@/lib/db";
 import { createDummyEmployee, searchDummyEmployees, updateDummyEmployee } from "@/features/dummy-employees/services/dummy-employees.service";
+import { withRoute } from "@/lib/logger/with-route";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+export const GET = withRoute(async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("query") || "").trim();
   const includeInactive = searchParams.get("all") === "true";
   try {
     return Response.json(await searchDummyEmployees(query, includeInactive));
   } catch (error) {
-    console.error("Dummy employee lookup failed:", error);
+    logger.error("Dummy employee lookup failed:", error);
     return Response.json({ error: "Could not load dummy employees." }, { status: 500 });
   }
-}
+});
 
-export async function POST(request: Request) {
+export const POST = withRoute(async function POST(request: Request) {
   try {
     const body = await request.json();
     const employeeName = String(body.employeeName || "").trim();
@@ -33,12 +35,12 @@ export async function POST(request: Request) {
     const created = await createDummyEmployee({ employeeName, department, operationCode, operationName: operation.recordset[0].OperationName ?? null, createdBy });
     return Response.json(created, { status: 201 });
   } catch (error) {
-    console.error("Dummy employee creation failed:", error);
+    logger.error("Dummy employee creation failed:", error);
     return Response.json({ error: "Could not create employee card." }, { status: 500 });
   }
-}
+});
 
-export async function PATCH(request: Request) {
+export const PATCH = withRoute(async function PATCH(request: Request) {
   try {
     const body = await request.json();
     const employeeCode = String(body.employeeCode || "").trim();
@@ -52,7 +54,7 @@ export async function PATCH(request: Request) {
     if (!updated) return Response.json({ error: "Employee card not found." }, { status: 404 });
     return Response.json(updated);
   } catch (error) {
-    console.error("Dummy employee update failed:", error);
+    logger.error("Dummy employee update failed:", error);
     return Response.json({ error: "Could not update employee card." }, { status: 500 });
   }
-}
+});

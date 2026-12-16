@@ -94,6 +94,23 @@ export async function deleteWages(params: {
   return { ok: true, message: data.message };
 }
 
+export async function setWageLock(params: {
+  wageId: number;
+  isLocked: boolean;
+  department: CouponDepartment;
+}): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const response = await fetch("/api/wages", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    return { ok: false, error: data.error || "Failed to update the wage lock." };
+  }
+  return { ok: true, message: data.message };
+}
+
 // Distinct wage titles matching the typed text, for the Wages page's title
 // Autocomplete. Failure returns an empty list — worst case the field just
 // behaves like a plain text input instead of blocking the search.

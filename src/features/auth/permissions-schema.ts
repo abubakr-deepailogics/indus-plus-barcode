@@ -84,6 +84,19 @@ export const PAGE_PERMISSION_SCHEMA: Partial<Record<PageKey, PageDef>> = {
     label: "Reports",
     operations: [{ key: "read", label: "View" }],
   },
+  wages: {
+    label: "Wages",
+    operations: [
+      { key: "read", label: "View" },
+      { key: "create", label: "Create wages" },
+      { key: "update", label: "Lock / unlock wages" },
+      { key: "delete", label: "Delete wages" },
+    ],
+  },
+  "audit-log": {
+    label: "Audit Log",
+    operations: [{ key: "read", label: "View" }],
+  },
   "manage-users": {
     label: "Manage Users",
     operations: [
@@ -104,6 +117,10 @@ export const PAGE_KEYS = Object.keys(PAGE_PERMISSION_SCHEMA) as PageKey[];
 // at /sewing/cut-report).
 const PLANNING_PAGE_KEYS: PageKey[] = ["cut-planning", "cut-report"];
 
+// App-wide pages that belong to no department. Their grants always live under
+// Administration, whichever department the user is browsing.
+const ADMINISTRATION_PAGE_KEYS: PageKey[] = ["manage-users", "audit-log"];
+
 // Single source of truth for the permission departments (editor tabs + API
 // validation). Planning isn't a production department, just the /planning
 // section, so it lives here rather than in DepartmentKey.
@@ -112,6 +129,7 @@ export const PERMISSION_DEPARTMENTS: { id: PermissionDepartment; label: string }
   { id: "washing", label: "Washing" },
   { id: "finishing", label: "Finishing" },
   { id: "planning", label: "Planning" },
+  { id: "administration", label: "Administration" },
 ];
 
 // Which department's grants apply to a page. Planning pages always use
@@ -122,6 +140,7 @@ export function permissionDepartmentFor(
   department: DepartmentKey,
 ): PermissionDepartment {
   if (PLANNING_PAGE_KEYS.includes(pageKey)) return "planning";
+  if (ADMINISTRATION_PAGE_KEYS.includes(pageKey)) return "administration";
   return department === "gdp" ? "sewing" : department;
 }
 
@@ -129,13 +148,17 @@ export function permissionDepartmentFor(
 // actually open. Planning pages appear only under Planning; the standalone
 // Washing Cut Report is not yet routed in the department application.
 const DEPARTMENT_PAGE_KEYS = PAGE_KEYS.filter(
-  (pageKey) => !PLANNING_PAGE_KEYS.includes(pageKey) && pageKey !== "washing-cut-report",
+  (pageKey) =>
+    !PLANNING_PAGE_KEYS.includes(pageKey) &&
+    !ADMINISTRATION_PAGE_KEYS.includes(pageKey) &&
+    pageKey !== "washing-cut-report",
 );
 export const PAGE_KEYS_BY_DEPARTMENT: Record<PermissionDepartment, PageKey[]> = {
   sewing: DEPARTMENT_PAGE_KEYS,
   washing: DEPARTMENT_PAGE_KEYS,
   finishing: DEPARTMENT_PAGE_KEYS,
   planning: PLANNING_PAGE_KEYS,
+  administration: ADMINISTRATION_PAGE_KEYS,
 };
 
 // Flattened page/subcategory -> allowed operations, for validating a
@@ -198,19 +221,39 @@ export const ALL_PERMISSION_KEYS = new Set(
   PERMISSION_DEPARTMENTS.flatMap(({ id }) => allKeysForDepartment(id)),
 );
 
+/**
+ * Cards that were open while Wage Lock was a nested permission can still send
+ * the old key after the schema changes. Keep that stale client state usable by
+ * mapping it to the equivalent direct Wages action before validation/save.
+ */
+function normalizeLegacyPermissionKey(key: string): string {
+  const [department, pageKey, operation] = key.split(":");
+  if (pageKey === "wage-lock" && operation === "update" && department) {
+    return `${department}:wages:update`;
+  }
+  return key;
+}
+
 export function toPermissionKeys(permissions: UserPermission[]): Set<string> {
-  return new Set(permissions.map((p) => permissionKey(p.department, p.pageKey, p.operation)));
+  return new Set(
+    permissions.map((p) =>
+      normalizeLegacyPermissionKey(permissionKey(p.department, p.pageKey, p.operation)),
+    ),
+  );
 }
 
 export function fromPermissionKeys(keys: Iterable<string>): UserPermission[] {
-  return [...keys].map((key) => {
+  return [...keys]
+    .map(normalizeLegacyPermissionKey)
+    .filter((key) => ALL_PERMISSION_KEYS.has(key))
+    .map((key) => {
     const [department, pageKey, operation] = key.split(":") as [
       PermissionDepartment,
       PageKey,
       PageOperation,
     ];
     return { department, pageKey, operation };
-  });
+    });
 }
 
 /** Counts only keys still grantable, so stale rows never inflate totals. */

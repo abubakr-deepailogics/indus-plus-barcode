@@ -49,6 +49,7 @@ export interface WagesBatch {
   TotalRows: number;
   TotalQty: number;
   TotalAmount: number;
+  IsLocked: boolean;
   CreatedBy?: string | null;
   CreatedAt: string;
   rows: WageRow[];

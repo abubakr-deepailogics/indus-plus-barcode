@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { useAuditAlert } from "@/features/audit-log/hooks/useAuditAlert";
 import { useDepartment, type DepartmentKey } from "@/lib/department-context";
 import { useWorkOrder } from "@/lib/work-order-context";
 import {
@@ -19,6 +20,7 @@ import {
   Search as SearchIcon,
   RotateCcw,
   Users,
+  History,
   ClipboardCheck,
 } from "lucide-react";
 
@@ -119,7 +121,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { user, logout } = useAuth();
+  const { user, logout, can } = useAuth();
+  // Admins, or anyone granted Administration > Audit Log > View on a permission card.
+  const canViewAuditLog = !!user && can("audit-log", "read");
+  // Admins, or anyone granted Administration > Manage Users > View.
+  const canManageUsers = !!user && can("manage-users", "read");
+  const { alert: auditAlert } = useAuditAlert(canViewAuditLog);
+  const outsideAppBadge = auditAlert && auditAlert.outsideAppChanges > 0 ? (
+    <span
+      className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold text-white"
+      title={`${auditAlert.outsideAppChanges} change(s) made outside the app in the last ${auditAlert.windowDays} days`}
+    >
+      {auditAlert.outsideAppChanges > 99 ? "99+" : auditAlert.outsideAppChanges}
+    </span>
+  ) : null;
   const router = useRouter();
   const { department, setDepartment, departments } = useDepartment();
   const { workOrder } = useWorkOrder();
@@ -273,13 +288,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* User Profile and Action Bar */}
         <div className="flex items-center gap-3 sm:gap-6 shrink-0">
-          {user?.isAdmin && (
+          {canManageUsers && (
             <Link
               href="/manage-users"
               className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
             >
               <Users className="size-3.5" />
               Manage Users
+            </Link>
+          )}
+          {canViewAuditLog && (
+            <Link
+              href="/audit-log"
+              className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+            >
+              <History className="size-3.5" />
+              Audit Log
+              {outsideAppBadge}
             </Link>
           )}
           {/* User Profile */}
@@ -369,7 +394,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
 
-          {user?.isAdmin && (
+          {canManageUsers && (
             <Link
               href="/manage-users"
               onClick={() => setMobileMenuOpen(false)}
@@ -378,6 +403,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <span className="flex items-center gap-2">
                 <Users className="size-3.5" />
                 Manage Users
+              </span>
+              <ChevronRight className="size-3.5" />
+            </Link>
+          )}
+          {canViewAuditLog && (
+            <Link
+              href="/audit-log"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700"
+            >
+              <span className="flex items-center gap-2">
+                <History className="size-3.5" />
+                Audit Log
+                {outsideAppBadge}
               </span>
               <ChevronRight className="size-3.5" />
             </Link>

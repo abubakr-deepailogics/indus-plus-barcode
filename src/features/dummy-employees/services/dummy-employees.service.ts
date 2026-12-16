@@ -52,8 +52,11 @@ export async function createDummyEmployee(input: {
       .input("operationCode", sql.NVarChar, input.operationCode)
       .input("operationName", sql.NVarChar, input.operationName)
       .input("createdBy", sql.NVarChar, input.createdBy || null)
-      .query(`INSERT INTO dbo.DummyEmployee (EmployeeCode, EmployeeName, Department, OperationCode, OperationName, CreatedBy)
-        OUTPUT inserted.Id VALUES (CONCAT('PENDING-', LEFT(CONVERT(NVARCHAR(36), NEWID()), 20)), @employeeName, @department, @operationCode, @operationName, @createdBy)`);
+      // OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+      .query(`DECLARE @out TABLE (Id INT);
+        INSERT INTO dbo.DummyEmployee (EmployeeCode, EmployeeName, Department, OperationCode, OperationName, CreatedBy)
+        OUTPUT inserted.Id INTO @out (Id) VALUES (CONCAT('PENDING-', LEFT(CONVERT(NVARCHAR(36), NEWID()), 20)), @employeeName, @department, @operationCode, @operationName, @createdBy);
+        SELECT Id FROM @out;`);
     const id = Number(insert.recordset[0].Id);
     const employeeCode = `DM-${String(id).padStart(6, "0")}`;
     await new sql.Request(transaction).input("employeeCode", sql.NVarChar, employeeCode).input("id", sql.Int, id)
@@ -75,13 +78,17 @@ export async function updateDummyEmployee(employeeCode: string, input: {
     .input("department", sql.NVarChar, input.department)
     .input("operationCode", sql.NVarChar, input.operationCode)
     .input("operationName", sql.NVarChar, input.operationName)
+    // OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
     .input("isActive", sql.Bit, input.isActive).query(`
+      DECLARE @out TABLE (employeeCode NVARCHAR(30), employeeName NVARCHAR(150), department NVARCHAR(50),
+                          operationCode NVARCHAR(50), operationName NVARCHAR(200), isActive BIT);
       UPDATE dbo.DummyEmployee SET EmployeeName = @employeeName, Department = @department,
         OperationCode = @operationCode, OperationName = @operationName, IsActive = @isActive
-      OUTPUT inserted.EmployeeCode AS employeeCode, inserted.EmployeeName AS employeeName,
-        inserted.Department AS department, inserted.OperationCode AS operationCode,
-        inserted.OperationName AS operationName, inserted.IsActive AS isActive
-      WHERE EmployeeCode = @employeeCode`);
+      OUTPUT inserted.EmployeeCode, inserted.EmployeeName, inserted.Department,
+        inserted.OperationCode, inserted.OperationName, inserted.IsActive
+        INTO @out (employeeCode, employeeName, department, operationCode, operationName, isActive)
+      WHERE EmployeeCode = @employeeCode;
+      SELECT employeeCode, employeeName, department, operationCode, operationName, isActive FROM @out;`);
   return (result.recordset[0] as DummyEmployee | undefined) ?? null;
 }
 
