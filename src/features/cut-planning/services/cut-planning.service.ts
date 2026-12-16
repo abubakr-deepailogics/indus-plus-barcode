@@ -710,8 +710,10 @@ export async function generateBundles(
       return { totalTransactionQty, bundles };
     }
 
-    for (const item of available) {
-      for (const allocation of shadeAllocations) {
+    // Cut no. is the outer loop so each cut's bundles are contiguous with
+    // consecutive bundle IDs — must match the order of the modal preview.
+    for (const allocation of shadeAllocations) {
+      for (const item of available) {
         // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
         // Each shade's plies is its bundle size: ratio 2 × 30 plies → two bundles of 30.
         const shadeQty = (item.qty * allocation.qty) / markerPlies;

@@ -596,10 +596,12 @@ export default function CutPlanningPage() {
         color: data?.metadata?.color || "—",
       }));
     }
-    const rows = sourceRows.flatMap((source) =>
-      effectiveShadeQuantities
-        .filter(({ quantity }) => quantity > 0)
-        .flatMap(({ shade, quantity, cutNo }) =>
+    // Cut no. is the outer loop so every bundle of one cut sits together and
+    // bundle IDs run consecutively per cut. generateBundles uses the same order.
+    const rows = effectiveShadeQuantities
+      .filter(({ quantity }) => quantity > 0)
+      .flatMap(({ shade, quantity, cutNo }) =>
+        sourceRows.flatMap((source) =>
           // Multiply before dividing: 107 * (30 / 107) is 29.999…, (107 * 30) / 107 is 30.
           // Each shade's plies is its bundle size: ratio 2 × 30 plies → two bundles of 30.
           splitIntoBundles((source.qty * quantity) / selectedMarkerPlies, quantity).map((bundleAmount) => ({
@@ -609,7 +611,7 @@ export default function CutPlanningPage() {
             qty: bundleAmount,
           })),
         ),
-    );
+      );
     const previewIds = previewBundleIds(rows.length);
     return rows.map((row, index) => ({
       ...row,
