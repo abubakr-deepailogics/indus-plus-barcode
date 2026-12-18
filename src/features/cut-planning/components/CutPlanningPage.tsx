@@ -495,8 +495,7 @@ export default function CutPlanningPage() {
         cutNo,
         transactionQty,
         shades: cutShadeSlots(shadeValues),
-        // Generation always allocates a cut's whole remaining quantity, so a
-        // cut with any bundles has nothing left to bundle.
+        // Informational only: a bundled cut stays selectable.
         generated: generatedCutNos.has(cutNo.toLocaleLowerCase()),
       }))
       .sort((a, b) =>
@@ -2898,9 +2897,6 @@ export default function CutPlanningPage() {
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  aria-disabled={generated}
-                  disabled={generated}
-                  title={generated ? `Cut ${cutNo} already has bundles.` : undefined}
                   onClick={() => {
                     setSelectedBundleCut(cutNo);
                     setShadeQuantities({});
@@ -2908,7 +2904,7 @@ export default function CutPlanningPage() {
                     setShowBundlePreview(false);
                     setBundleCutMenuOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition ${
                     selected
                       ? "bg-indigo-50 font-bold text-indigo-800"
                       : "font-semibold text-slate-700 hover:bg-slate-50"
