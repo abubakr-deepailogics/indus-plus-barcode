@@ -123,7 +123,7 @@ function sortSizes(a: string, b: string) {
 export async function getCutPlanning(workOrder: string): Promise<CutPlanningData> {
   const trimmedWorkOrder = workOrder.trim();
   if (!trimmedWorkOrder) {
-    return { metadata: null, inseamGroups: [], plans: [], generatedCutNos: [] };
+    return { metadata: null, inseamGroups: [], plans: [], generatedCutNos: [], approvedCutNos: [] };
   }
 
   const [indusPool, pitPool] = await Promise.all([getPool("indusPlus"), getPool("pitSystem")]);
@@ -244,8 +244,17 @@ export async function getCutPlanning(workOrder: string): Promise<CutPlanningData
       ? { ...plan, sourceInseam: inseamGroups[0].inseam }
       : plan,
   );
-  const generatedCutNos = [...await getAllocatedCutNos(pitPool, trimmedWorkOrder)];
-  return { metadata, inseamGroups, plans: plansWithInseam, generatedCutNos };
+  const [allocatedCutNos, approvedCutNos] = await Promise.all([
+    getAllocatedCutNos(pitPool, trimmedWorkOrder),
+    getApprovedCutNos(pitPool.request(), trimmedWorkOrder),
+  ]);
+  return {
+    metadata,
+    inseamGroups,
+    plans: plansWithInseam,
+    generatedCutNos: [...allocatedCutNos],
+    approvedCutNos: [...approvedCutNos],
+  };
 }
 
 function validatePlan(row: CutPlanRow, index: number) {
@@ -303,6 +312,25 @@ async function getAllocatedCutNos(pool: Awaited<ReturnType<typeof getPool>>, wor
     SELECT DISTINCT CutNo
     FROM dbo.BundleGenerationAllocation
     WHERE WorkOrder = @workOrder AND IsDeleted = 0
+  `);
+  return new Set(
+    result.recordset
+      .map((row) => String(row.CutNo ?? "").trim().toLocaleLowerCase())
+      .filter(Boolean),
+  );
+}
+
+// Planning Cut nos. with at least one approved, active Cut Report bundle.
+// Matched through the allocation's source Cut no., so shade-split bundles
+// (saved under their own Cut no.) still lock the planning cut they came from.
+async function getApprovedCutNos(request: sql.Request, workOrder: string, lockRows = false) {
+  const result = await request.input("approvedWorkOrder", sql.NVarChar, workOrder).query(`
+    SELECT DISTINCT allocation.CutNo
+    FROM dbo.BundleGenerationAllocation allocation
+    JOIN dbo.SewingCutReport report${lockRows ? " WITH (UPDLOCK, HOLDLOCK)" : ""}
+      ON report.BundleGenerationId = allocation.BundleGenerationId
+    WHERE allocation.WorkOrder = @approvedWorkOrder AND allocation.IsDeleted = 0
+      AND report.IsDeleted = 0 AND report.IsApproved = 1
   `);
   return new Set(
     result.recordset
@@ -527,6 +555,10 @@ export async function generateBundles(
         throw new Error("Bundle preview is out of date. Preview bundles again before confirming.");
       }
     }
+    // Locked rows keep an approval from landing between this check and commit.
+    const approvedCutNos = await getApprovedCutNos(new sql.Request(transaction), workOrder, true);
+    const approvedCut = cutNos.find((cutNo) => approvedCutNos.has(cutNo.trim().toLocaleLowerCase()));
+    if (approvedCut) throw new Error(`Cut ${approvedCut} is approved in the Cut Report. Unapprove it before generating bundles.`);
     const placeholders = cutNos.map((_, index) => `@cut${index}`).join(", ");
     const sourceRequest = new sql.Request(transaction).input("workOrder", sql.NVarChar, workOrder);
     cutNos.forEach((cutNo, index) => sourceRequest.input(`cut${index}`, sql.NVarChar, cutNo));

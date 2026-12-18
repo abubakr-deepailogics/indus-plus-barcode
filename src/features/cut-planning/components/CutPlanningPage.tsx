@@ -477,6 +477,7 @@ export default function CutPlanningPage() {
       ? selectedFabricItem
       : "";
   const generatedCutNos = useMemo(() => new Set(data?.generatedCutNos ?? []), [data?.generatedCutNos]);
+  const approvedCutNos = useMemo(() => new Set(data?.approvedCutNos ?? []), [data?.approvedCutNos]);
   const bundleCutOptions = useMemo(() => {
     const cuts = new Map<string, { transactionQty: number; shadeValues: string[] }>();
     for (const plan of plans) {
@@ -495,13 +496,14 @@ export default function CutPlanningPage() {
         cutNo,
         transactionQty,
         shades: cutShadeSlots(shadeValues),
-        // Informational only: a bundled cut stays selectable.
+        // A bundled cut stays selectable; only Cut Report approval locks it.
         generated: generatedCutNos.has(cutNo.toLocaleLowerCase()),
+        approved: approvedCutNos.has(cutNo.toLocaleLowerCase()),
       }))
       .sort((a, b) =>
         a.cutNo.localeCompare(b.cutNo, undefined, { numeric: true }),
       );
-  }, [generatedCutNos, plans]);
+  }, [approvedCutNos, generatedCutNos, plans]);
   const selectedBundleTotal = bundleCutOptions.find(({ cutNo }) => cutNo === selectedBundleCut)?.transactionQty ?? 0;
   const toggleBundleCutMenu = () => {
     if (bundleCutMenuOpen) {
@@ -2889,7 +2891,7 @@ export default function CutPlanningPage() {
               <span>Cut no.</span>
               <span>Shade</span>
             </div>
-            {bundleCutOptions.map(({ cutNo, shades, generated }) => {
+            {bundleCutOptions.map(({ cutNo, shades, generated, approved }) => {
               const selected = selectedBundleCut === cutNo;
               return (
                 <button
@@ -2897,6 +2899,9 @@ export default function CutPlanningPage() {
                   type="button"
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={approved}
+                  disabled={approved}
+                  title={approved ? `Cut ${cutNo} is approved. Unapprove it in the Cut Report to generate bundles.` : undefined}
                   onClick={() => {
                     setSelectedBundleCut(cutNo);
                     setShadeQuantities({});
@@ -2904,7 +2909,7 @@ export default function CutPlanningPage() {
                     setShowBundlePreview(false);
                     setBundleCutMenuOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     selected
                       ? "bg-indigo-50 font-bold text-indigo-800"
                       : "font-semibold text-slate-700 hover:bg-slate-50"
@@ -2912,7 +2917,11 @@ export default function CutPlanningPage() {
                 >
                   <span className="truncate">
                     Cut {cutNo}
-                    {generated && <span className="ml-2 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Bundled</span>}
+                    {approved ? (
+                      <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Approved</span>
+                    ) : generated && (
+                      <span className="ml-2 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Bundled</span>
+                    )}
                   </span>
                   {shades.length > 0 ? (
                     <span className="flex shrink-0 flex-wrap justify-end gap-1">

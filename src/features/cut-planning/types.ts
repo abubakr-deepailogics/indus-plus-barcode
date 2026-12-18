@@ -68,6 +68,8 @@ export type CutPlanningData = {
   plans: CutPlanRow[];
   /** Lowercased Cut nos. that already have bundles; their quantity is used up. */
   generatedCutNos: string[];
+  /** Lowercased Cut nos. with an approved Cut Report bundle; bundle generation is locked. */
+  approvedCutNos: string[];
 };
 
 export type SaveCutPlanningPayload = {
