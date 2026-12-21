@@ -45,6 +45,7 @@ import { useAuth } from "@/features/auth/context/auth-context";
 import { CutDetailSourceBadge } from "@/components/cut-detail-source-badge";
 import type { CutDetailSource } from "@/features/cut-planning/types";
 import { reportClientError } from "@/lib/logger/client";
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 
 interface CutDetailRow {
   RowId: number;
@@ -237,7 +238,7 @@ export default function OpenOrderPage() {
           />
         ),
         cell: ({ row }) => (
-          <span className="font-mono">{row.original.Bundle_Id}</span>
+          <span className="font-mono">{formatBundleDisplayId(row.original.Work_Order, row.original.Bundle_Id)}</span>
         ),
         size: 110,
       },
@@ -371,7 +372,7 @@ export default function OpenOrderPage() {
               </span>
               <button
                 type="button"
-                aria-label={`Unapprove bundle ${row.original.Bundle_Id ?? row.original.RowId}`}
+                aria-label={`Unapprove bundle ${formatBundleDisplayId(row.original.Work_Order, row.original.Bundle_Id) || row.original.RowId}`}
                 title={
                   Number(row.original.ActiveCouponCount) > 0
                     ? "Coupons have been generated for this bundle. Delete them first, then unapprove."
@@ -390,7 +391,7 @@ export default function OpenOrderPage() {
           ) : (
             <button
               type="button"
-              aria-label={`Approve bundle ${row.original.Bundle_Id ?? row.original.RowId}`}
+              aria-label={`Approve bundle ${formatBundleDisplayId(row.original.Work_Order, row.original.Bundle_Id) || row.original.RowId}`}
               title="Approve bundle for Coupon Generation"
               onClick={() => {
                 setApproveError("");
@@ -406,7 +407,7 @@ export default function OpenOrderPage() {
           {!row.original.IsApproved && (
           <button
             type="button"
-            aria-label={`Delete bundle ${row.original.Bundle_Id ?? row.original.RowId}`}
+            aria-label={`Delete bundle ${formatBundleDisplayId(row.original.Work_Order, row.original.Bundle_Id) || row.original.RowId}`}
             title="Delete bundle"
             disabled={deletingBundleRowId === row.original.RowId}
             onClick={() => {
@@ -1358,7 +1359,7 @@ export default function OpenOrderPage() {
                 columns: [
                   { header: "Row ID", accessor: (row) => row.DisplayRowId ?? row.RowId },
                   { header: "Cut", accessor: (row) => row.Cut },
-                  { header: "Bundle ID", accessor: (row) => row.Bundle_Id },
+                  { header: "Bundle ID", accessor: (row) => formatBundleDisplayId(row.Work_Order || activeSearchQuery, row.Bundle_Id) },
                   { header: "Bundle Qty", accessor: (row) => row.Bundle_Qty },
                   { header: "Inseam", accessor: (row) => row.Inseam },
                   { header: "Size", accessor: (row) => row.Size },
@@ -1507,7 +1508,7 @@ export default function OpenOrderPage() {
               Delete generated bundle?
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              Bundle <strong>{bundlePendingDeletion.Bundle_Id}</strong> from Cut{" "}
+              Bundle <strong>{formatBundleDisplayId(bundlePendingDeletion.Work_Order || activeSearchQuery, bundlePendingDeletion.Bundle_Id)}</strong> from Cut{" "}
               <strong>{bundlePendingDeletion.Cut}</strong> will be removed from the Cut Report.
               Its planning allocation will be released. The cut can be edited again only if
               no other generated bundle still uses it.
@@ -1572,7 +1573,7 @@ export default function OpenOrderPage() {
                 <>
                   {pendingApproval.type === "bundle" ? (
                     <>
-                      Bundle <strong>{pendingApproval.row.Bundle_Id}</strong> from Cut{" "}
+                      Bundle <strong>{formatBundleDisplayId(pendingApproval.row.Work_Order || activeSearchQuery, pendingApproval.row.Bundle_Id)}</strong> from Cut{" "}
                       <strong>{pendingApproval.row.Cut}</strong> will be removed from Coupon
                       Generation.
                     </>
@@ -1588,7 +1589,7 @@ export default function OpenOrderPage() {
                 </>
               ) : pendingApproval.type === "bundle" ? (
                 <>
-                  Bundle <strong>{pendingApproval.row.Bundle_Id}</strong> from Cut{" "}
+                  Bundle <strong>{formatBundleDisplayId(pendingApproval.row.Work_Order || activeSearchQuery, pendingApproval.row.Bundle_Id)}</strong> from Cut{" "}
                   <strong>{pendingApproval.row.Cut}</strong> will become available in Coupon
                   Generation.
                 </>
@@ -1950,7 +1951,7 @@ export default function OpenOrderPage() {
               <tr key={row.RowId}>
                 <td className="text-center">{row.RowId}</td>
                 <td className="text-center">{row.Cut}</td>
-                <td className="font-mono">{row.Bundle_Id}</td>
+                <td className="font-mono">{formatBundleDisplayId(row.Work_Order || activeSearchQuery, row.Bundle_Id)}</td>
                 <td className="text-right font-bold">{row.Bundle_Qty}</td>
                 <td className="text-center">{row.Inseam ?? "NULL"}</td>
                 <td className="text-center font-bold">{row.Size}</td>

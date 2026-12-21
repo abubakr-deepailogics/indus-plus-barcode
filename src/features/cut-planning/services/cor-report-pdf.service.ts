@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import path from "node:path";
 
 // pdfkit's built-in "standard" fonts (Helvetica etc.) read .afm metric files
@@ -290,8 +291,7 @@ function stickerFields(meta: CorReportMeta, row: CorReportBundleRow): StickerFie
   return [
     { label: "W/O", value: meta.workOrder, lead: true },
     { label: "CUT", value: row.cutNo },
-    // Bundle IDs are "<work order>-<seq>"; W/O already has its own row.
-    { label: "B", value: row.bundleNo.split("-").pop() ?? row.bundleNo },
+    { label: "B", value: formatBundleDisplayId(meta.workOrder, row.bundleNo) },
     { label: "SIZE", value: row.inseam ? `${row.size}/${row.inseam}"` : row.size, band: true },
     { label: "IL", value: row.color },
     { label: "Sr", value: serialRangeLabel(row), band: true },

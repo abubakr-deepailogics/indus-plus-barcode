@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/features/auth/context/auth-context";
@@ -2832,7 +2833,7 @@ export default function CutPlanningPage() {
                           className="border-t border-slate-100 align-middle"
                         >
                           <td className="px-2 py-2 text-center font-semibold text-indigo-700">{row.cutNo}</td>
-                          <td className="break-all px-2 py-2 font-mono text-indigo-700">{row.previewId}</td>
+                          <td className="break-all px-2 py-2 font-mono text-indigo-700">{formatBundleDisplayId(workOrder, row.previewId)}</td>
                           <td className="px-2 py-2 text-right font-semibold">{displayNumber(row.qty)}</td>
                           <td className="px-2 py-2 text-center">{row.inseam ?? "—"}</td>
                           <td className="px-2 py-2 text-center font-semibold">{row.size}</td>

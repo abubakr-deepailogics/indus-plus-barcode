@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import { useEffect, useMemo, useRef, FocusEvent } from "react";
 import { FileText, Printer, Trash2 } from "lucide-react";
 import { CsvExportButton } from "@/components/ui/csv-export-button";
@@ -89,7 +90,7 @@ export function ScanningDetailsTable(props: Facade) {
           row.barCode,
           row.anlCode,
           row.cutNo,
-          row.bundleNo,
+          formatBundleDisplayId(row.anlCode, row.bundleNo),
           row.qty,
           row.inseam,
           row.sizeCode,
@@ -413,7 +414,7 @@ export function ScanningDetailsTable(props: Facade) {
                     </td>
                     {/* Bundle # */}
                     <td className="py-1 px-2 border-r border-slate-200 text-center font-semibold text-slate-700">
-                      {row.bundleNo || "-"}
+                      {formatBundleDisplayId(row.anlCode, row.bundleNo) || "-"}
                     </td>
                     {/* Qty */}
                     <td className="py-1 px-2 border-r border-slate-200 text-center font-bold text-[#4f46e5]">

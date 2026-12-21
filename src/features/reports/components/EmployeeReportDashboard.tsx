@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import { useState, useMemo, useCallback, Fragment } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -381,7 +382,7 @@ function getCard2Config(summary: ReportSummary): Card2Config {
   const { subject } = summary;
   const activeLineItem =
     summary.recentCutNo != null || summary.recentBundleNo != null
-      ? `Cut ${summary.recentCutNo ?? "—"} | Bundle #${summary.recentBundleNo ?? "—"}`
+      ? `Cut ${summary.recentCutNo ?? "—"} | Bundle #${formatBundleDisplayId(summary.recentWorkOrder, summary.recentBundleNo) || "—"}`
       : "—";
   const currentOperation =
     summary.recentOperationName || summary.recentOperationCode || "—";
@@ -1077,7 +1078,7 @@ export function EmployeeReportDashboard() {
         c.couponCode,
         c.workOrder,
         c.cutNo,
-        c.bundleNo,
+        formatBundleDisplayId(c.workOrder, c.bundleNo),
         c.qty,
         withReworkTag(c.operationName || c.operationCode || "", c.bundleNo),
         ...(showEmployeeColumn
@@ -2809,7 +2810,7 @@ export function EmployeeReportDashboard() {
                               {c.cutNo || "—"}
                             </td>
                             <td className="py-2 px-3 text-center font-semibold text-slate-700">
-                              {c.bundleNo || "—"}
+                              {formatBundleDisplayId(c.workOrder, c.bundleNo) || "—"}
                             </td>
                             <td className="py-2 px-3 text-center font-black text-[#4f46e5]">
                               {c.qty ?? "—"}
@@ -3310,7 +3311,7 @@ export function EmployeeReportDashboard() {
                           </td>
                           <td className="font-mono">{c.workOrder}</td>
                           <td className="text-center">{c.cutNo || "—"}</td>
-                          <td className="text-center">{c.bundleNo || "—"}</td>
+                          <td className="text-center">{formatBundleDisplayId(c.workOrder, c.bundleNo) || "—"}</td>
                           <td className="text-center font-bold">
                             {c.qty ?? "—"}
                           </td>

@@ -48,6 +48,7 @@ import {
 } from "@/features/qr-code-generation/components/UnscanOrDeleteCouponModal";
 import type { PageSetupConfig } from "@/features/qr-code-generation/types";
 import { DEFAULT_MARGINS } from "@/features/qr-code-generation/types";
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import { useWorkOrderParam } from "@/lib/use-work-order-param";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { RequirePermission } from "@/features/auth/components/RequirePermission";
@@ -959,7 +960,7 @@ export default function CouponTracingPage() {
                         {c.CutNo || "—"}
                       </td>
                       <td className="px-3 py-2.5 text-slate-800 text-center font-mono whitespace-nowrap">
-                        {c.BundleNo}
+                        {formatBundleDisplayId(c.WorkOrder, c.BundleNo)}
                       </td>
                       <td className="px-3 py-2.5 text-slate-800 text-left">
                         {c.Section || "—"}

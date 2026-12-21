@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import { useEffect } from "react";
 import { useCouponScanning } from "@/features/coupon-scanning/hooks/useCouponScanning";
 import { InformationPanel } from "@/features/coupon-scanning/components/InformationPanel";
@@ -135,7 +136,7 @@ export function CouponScanningDashboard() {
                   <td className="font-mono">{row.barCode}</td>
                   <td>{row.anlCode || "-"}</td>
                   <td className="text-center">{row.cutNo || "-"}</td>
-                  <td className="text-center">{row.bundleNo || "-"}</td>
+                  <td className="text-center">{formatBundleDisplayId(row.anlCode, row.bundleNo) || "-"}</td>
                   <td className="text-center">{row.inseam || "-"}</td>
                   <td className="text-center">{row.sizeCode || "-"}</td>
                   <td>{row.sectionName || "-"}</td>

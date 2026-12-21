@@ -1,6 +1,7 @@
 "use client";
 // Washing Cut Report View - Indus Plus Limited
 
+import { formatBundleDisplayId } from "@/lib/bundle-id";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Search,
@@ -459,12 +460,12 @@ export function WashingCutReportView() {
     return populatedRows.map((r, idx) => [
       idx + 1,
       r.cut,
-      r.bundleId || "—",
+      formatBundleDisplayId(metadata.workOrder || activeSearchQuery, r.bundleId) || "—",
       r.bundleQty,
       r.inseam,
       r.size,
     ]);
-  }, [populatedRows]);
+  }, [populatedRows, metadata.workOrder, activeSearchQuery]);
 
   return (
     <>
@@ -715,7 +716,7 @@ export function WashingCutReportView() {
                         {/* Bundle ID — empty before generation, displayed after clicking Generate Coupon(s) */}
                         <td className="py-1 px-2 text-center font-mono font-bold text-[11px] bg-slate-50/60">
                           {row.bundleId ? (
-                            <span className="text-slate-800">{row.bundleId}</span>
+                            <span className="text-slate-800">{formatBundleDisplayId(metadata.workOrder || activeSearchQuery, row.bundleId)}</span>
                           ) : (
                             <span className="text-slate-300 italic">—</span>
                           )}
@@ -931,7 +932,7 @@ export function WashingCutReportView() {
               <tr key={row.id}>
                 <td className="text-center">{idx + 1}</td>
                 <td className="text-center font-bold">{row.cut}</td>
-                <td className="text-center font-mono font-bold">{row.bundleId || "—"}</td>
+                <td className="text-center font-mono font-bold">{formatBundleDisplayId(metadata.workOrder || activeSearchQuery, row.bundleId) || "—"}</td>
                 <td className="text-right font-bold">{row.bundleQty}</td>
                 <td className="text-center">{row.inseam || "—"}</td>
                 <td className="text-center font-bold">{row.size || "—"}</td>
