@@ -348,9 +348,14 @@ export async function generateBundlingTicketsPdf(
   const pageBottom = doc.page.height - doc.page.margins.bottom;
   const stickerWidth = (pageWidth - STICKER_GAP * (STICKERS_PER_BUNDLE - 1)) / STICKERS_PER_BUNDLE;
 
+  // Group tickets by cut (12A1 all together, then 12B1…) — Array.sort is stable,
+  // so bundles keep their generation order inside each cut.
+  const orderedRows = [...rows].sort((a, b) =>
+    a.cutNo.localeCompare(b.cutNo, undefined, { numeric: true }),
+  );
   const cutCounters = new Map<string, number>();
   let y = top;
-  rows.forEach((row) => {
+  orderedRows.forEach((row) => {
     const cutSequence = (cutCounters.get(row.cutNo) ?? 0) + 1;
     cutCounters.set(row.cutNo, cutSequence);
     const fields = stickerFields(meta, row, cutSequence);
