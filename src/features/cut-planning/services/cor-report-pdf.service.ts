@@ -286,13 +286,12 @@ const BUNDLE_GAP = 8;
 
 type StickerField = { label: string; value: string; band?: boolean; lead?: boolean };
 
-function stickerFields(meta: CorReportMeta, row: CorReportBundleRow): StickerField[] {
+function stickerFields(meta: CorReportMeta, row: CorReportBundleRow, cutSequence: number): StickerField[] {
   return [
     { label: "W/O", value: meta.workOrder, lead: true },
     { label: "CUT", value: row.cutNo },
-    // Bundle IDs are "<work order>-<seq>"; W/O already has its own row, so the
-    // ticket shows only the sequence (no prefix).
-    { label: "B", value: row.bundleNo.split("-").pop() ?? row.bundleNo },
+    // Ticket-only numbering: no work order prefix, and each cut restarts at 0001.
+    { label: "B", value: String(cutSequence).padStart(4, "0") },
     { label: "SIZE", value: row.inseam ? `${row.size}/${row.inseam}"` : row.size, band: true },
     { label: "IL", value: row.color },
     { label: "Sr", value: serialRangeLabel(row), band: true },
@@ -349,9 +348,12 @@ export async function generateBundlingTicketsPdf(
   const pageBottom = doc.page.height - doc.page.margins.bottom;
   const stickerWidth = (pageWidth - STICKER_GAP * (STICKERS_PER_BUNDLE - 1)) / STICKERS_PER_BUNDLE;
 
+  const cutCounters = new Map<string, number>();
   let y = top;
   rows.forEach((row) => {
-    const fields = stickerFields(meta, row);
+    const cutSequence = (cutCounters.get(row.cutNo) ?? 0) + 1;
+    cutCounters.set(row.cutNo, cutSequence);
+    const fields = stickerFields(meta, row, cutSequence);
     const stickerHeight = fields.reduce((sum, field) => sum + fieldHeight(field), 0);
     if (y + stickerHeight > pageBottom) {
       doc.addPage();
