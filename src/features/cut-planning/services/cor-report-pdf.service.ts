@@ -293,7 +293,9 @@ function stickerFields(meta: CorReportMeta, row: CorReportBundleRow, cutSequence
     // Ticket-only numbering: no work order prefix, and each cut restarts at 0001.
     { label: "B", value: String(cutSequence).padStart(4, "0") },
     { label: "SIZE", value: row.inseam ? `${row.size}/${row.inseam}"` : row.size, band: true },
-    { label: "IL", value: row.color },
+    // Same value the COR sheet prints under WASH; the stored bundle colour can
+    // be a bare ERP code (e.g. 5000-782), so it is only the fallback.
+    { label: "IL", value: meta.wash || row.color },
     { label: "Sr", value: serialRangeLabel(row), band: true },
     { label: "Q", value: String(row.bundleQty) },
     { label: "Shd", value: row.shade },
