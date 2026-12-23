@@ -83,20 +83,31 @@ export async function softDeleteGeneratedBundle(
   }
 }
 
-export async function softDeleteGeneratedCut(
-  workOrderInput: string,
-  cutNoInput: string,
+
+// Normalises a list of Cut nos: trimmed, de-duplicated case-insensitively,
+// blanks rejected. Multi-Cut operations run in ONE transaction, so they either
+// fully apply or leave every Cut untouched.
+function normalizeCutNos(cutNos: unknown): string[] {
+  if (!Array.isArray(cutNos)) throw new Error("A Cut no. is required.");
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of cutNos) {
+    const cutNo = typeof value === "string" ? value.trim() : "";
+    if (!cutNo) throw new Error("A Cut no. is required.");
+    if (seen.has(cutNo.toLocaleLowerCase())) continue;
+    seen.add(cutNo.toLocaleLowerCase());
+    result.push(cutNo);
+  }
+  if (result.length === 0) throw new Error("A Cut no. is required.");
+  return result;
+}
+
+async function softDeleteCutInTransaction(
+  transaction: sql.Transaction,
+  cutNo: string,
+  workOrder: string,
   deletedBy: string,
 ): Promise<{ cutNo: string; bundleCount: number }> {
-  const workOrder = workOrderInput.trim();
-  const cutNo = cutNoInput.trim();
-  if (!workOrder) throw new Error("Work Order is required.");
-  if (!cutNo) throw new Error("A Cut no. is required.");
-
-  const pool = await getPool("pitSystem");
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin();
-  try {
     const bundlesResult = await new sql.Request(transaction)
       .input("workOrder", sql.NVarChar, workOrder)
       .input("cutNo", sql.NVarChar, cutNo.toLocaleLowerCase())
@@ -167,12 +178,41 @@ export async function softDeleteGeneratedCut(
       throw new Error("One or more bundles changed before deletion. Refresh Cut Report and try again.");
     }
 
-    await transaction.commit();
     return { cutNo: String(bundles[0].CutNo ?? cutNo), bundleCount: bundles.length };
+}
+
+export async function softDeleteGeneratedCuts(
+  workOrderInput: string,
+  cutNosInput: unknown,
+  deletedBy: string,
+): Promise<Array<{ cutNo: string; bundleCount: number }>> {
+  const workOrder = workOrderInput.trim();
+  if (!workOrder) throw new Error("Work Order is required.");
+  const cutNos = normalizeCutNos(cutNosInput);
+
+  const pool = await getPool("pitSystem");
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    const results = [];
+    for (const cutNo of cutNos) {
+      results.push(await softDeleteCutInTransaction(transaction, cutNo, workOrder, deletedBy));
+    }
+    await transaction.commit();
+    return results;
   } catch (error) {
     await transaction.rollback();
     throw error;
   }
+}
+
+export async function softDeleteGeneratedCut(
+  workOrderInput: string,
+  cutNoInput: string,
+  deletedBy: string,
+): Promise<{ cutNo: string; bundleCount: number }> {
+  const [result] = await softDeleteGeneratedCuts(workOrderInput, [cutNoInput], deletedBy);
+  return result;
 }
 
 // A work order's sewing coupons come from one source only (see
@@ -267,21 +307,12 @@ export async function approveGeneratedBundle(
   }
 }
 
-export async function approveGeneratedCut(
-  workOrderInput: string,
-  cutNoInput: string,
+async function approveCutInTransaction(
+  transaction: sql.Transaction,
+  workOrder: string,
+  cutNo: string,
   approvedBy: string,
 ): Promise<{ cutNo: string; approvedCount: number; bundleCount: number }> {
-  const workOrder = workOrderInput.trim();
-  const cutNo = cutNoInput.trim();
-  if (!workOrder) throw new Error("Work Order is required.");
-  if (!cutNo) throw new Error("A Cut no. is required.");
-
-  const pool = await getPool("pitSystem");
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin();
-  try {
-    await assertNoIndusPlusCoupons(transaction, workOrder);
     // Same Cut matching as softDeleteGeneratedCut (trimmed, case-insensitive).
     const result = await new sql.Request(transaction)
       .input("workOrder", sql.NVarChar, workOrder)
@@ -305,35 +336,51 @@ export async function approveGeneratedCut(
     if (bundleCount === 0) {
       throw new Error(`No active generated bundles were found for Cut ${cutNo}.`);
     }
-    await transaction.commit();
     return { cutNo, approvedCount: result.rowsAffected[0] ?? 0, bundleCount };
+}
+
+export async function approveGeneratedCuts(
+  workOrderInput: string,
+  cutNosInput: unknown,
+  approvedBy: string,
+): Promise<Array<{ cutNo: string; approvedCount: number; bundleCount: number }>> {
+  const workOrder = workOrderInput.trim();
+  if (!workOrder) throw new Error("Work Order is required.");
+  const cutNos = normalizeCutNos(cutNosInput);
+
+  const pool = await getPool("pitSystem");
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    await assertNoIndusPlusCoupons(transaction, workOrder);
+    const results = [];
+    for (const cutNo of cutNos) {
+      results.push(await approveCutInTransaction(transaction, workOrder, cutNo, approvedBy));
+    }
+    await transaction.commit();
+    return results;
   } catch (error) {
     await transaction.rollback();
     throw error;
   }
 }
 
-// Reverses approval for one bundle (reportRowId) or every approved bundle of a
-// Cut (cutNo). Refused while any of those bundles has active sewing coupons —
-// delete the coupons first. Unapproving a work order's last approved bundle
-// switches its Coupon Generation source back to indusPlus (hasApprovedBundles).
-export async function unapproveGeneratedBundles(
+export async function approveGeneratedCut(
   workOrderInput: string,
+  cutNoInput: string,
+  approvedBy: string,
+): Promise<{ cutNo: string; approvedCount: number; bundleCount: number }> {
+  const [result] = await approveGeneratedCuts(workOrderInput, [cutNoInput], approvedBy);
+  return result;
+}
+
+async function unapproveInTransaction(
+  transaction: sql.Transaction,
+  workOrder: string,
   target: { reportRowId: number } | { cutNo: string },
 ): Promise<{ cutNo: string; unapprovedCount: number }> {
-  const workOrder = workOrderInput.trim();
-  if (!workOrder) throw new Error("Work Order is required.");
   const cutNo = "cutNo" in target ? target.cutNo.trim() : "";
   const reportRowId = "reportRowId" in target ? target.reportRowId : 0;
-  if ("cutNo" in target && !cutNo) throw new Error("A Cut no. is required.");
-  if ("reportRowId" in target && (!Number.isSafeInteger(reportRowId) || reportRowId <= 0)) {
-    throw new Error("A valid Cut Report row is required.");
-  }
-
-  const pool = await getPool("pitSystem");
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin();
-  try {
     // Same Cut matching as approveGeneratedCut (trimmed, case-insensitive).
     // Locks are held to commit so a coupon run can't slip in after the check.
     const bundlesResult = await new sql.Request(transaction)
@@ -392,8 +439,55 @@ export async function unapproveGeneratedBundles(
       throw new Error("One or more bundles changed before unapproving. Refresh Cut Report and try again.");
     }
 
-    await transaction.commit();
     return { cutNo: String(bundles[0].CutNo ?? cutNo), unapprovedCount: bundles.length };
+}
+
+export async function unapproveGeneratedCuts(
+  workOrderInput: string,
+  cutNosInput: unknown,
+): Promise<Array<{ cutNo: string; unapprovedCount: number }>> {
+  const workOrder = workOrderInput.trim();
+  if (!workOrder) throw new Error("Work Order is required.");
+  const cutNos = normalizeCutNos(cutNosInput);
+
+  const pool = await getPool("pitSystem");
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    const results = [];
+    for (const cutNo of cutNos) {
+      results.push(await unapproveInTransaction(transaction, workOrder, { cutNo }));
+    }
+    await transaction.commit();
+    return results;
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+// Reverses approval for one bundle (reportRowId) or every approved bundle of a
+// Cut (cutNo). Refused while any of those bundles has active sewing coupons.
+export async function unapproveGeneratedBundles(
+  workOrderInput: string,
+  target: { reportRowId: number } | { cutNo: string },
+): Promise<{ cutNo: string; unapprovedCount: number }> {
+  if ("cutNo" in target) {
+    const [result] = await unapproveGeneratedCuts(workOrderInput, [target.cutNo]);
+    return result;
+  }
+  const workOrder = workOrderInput.trim();
+  if (!workOrder) throw new Error("Work Order is required.");
+  if (!Number.isSafeInteger(target.reportRowId) || target.reportRowId <= 0) {
+    throw new Error("A valid Cut Report row is required.");
+  }
+  const pool = await getPool("pitSystem");
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    const result = await unapproveInTransaction(transaction, workOrder, target);
+    await transaction.commit();
+    return result;
   } catch (error) {
     await transaction.rollback();
     throw error;

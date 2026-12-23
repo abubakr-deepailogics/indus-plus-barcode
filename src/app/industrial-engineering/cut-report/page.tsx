@@ -42,6 +42,7 @@ import {
 } from "@/components/work-order-search-modal";
 import { RequirePermission } from "@/features/auth/components/RequirePermission";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { CutDetailSourceBadge } from "@/components/cut-detail-source-badge";
 import type { CutDetailSource } from "@/features/cut-planning/types";
 import { reportClientError } from "@/lib/logger/client";
@@ -159,8 +160,8 @@ export default function OpenOrderPage() {
     useState<CutDetailRow | null>(null);
   const [deletingBundleRowId, setDeletingBundleRowId] = useState<number | null>(null);
   const [bundleDeleteError, setBundleDeleteError] = useState("");
-  const [cutPendingDeletion, setCutPendingDeletion] = useState<string | null>(null);
-  const [selectedCut, setSelectedCut] = useState("");
+  const [cutPendingDeletion, setCutPendingDeletion] = useState<string[] | null>(null);
+  const [selectedCuts, setSelectedCuts] = useState<string[]>([]);
   const [deletingCutNo, setDeletingCutNo] = useState<string | null>(null);
   const [cutDeleteError, setCutDeleteError] = useState("");
   const { user } = useAuth();
@@ -168,7 +169,7 @@ export default function OpenOrderPage() {
   const [pendingApproval, setPendingApproval] = useState<
     | ({ action: "approve" | "unapprove" } & (
         | { type: "bundle"; row: CutDetailRow }
-        | { type: "cut"; cutNo: string }
+        | { type: "cut"; cutNos: string[] }
       ))
     | null
   >(null);
@@ -482,29 +483,30 @@ export default function OpenOrderPage() {
       .sort((left, right) => left.localeCompare(right, undefined, { numeric: true })),
     [cutDetails],
   );
+  const selectedCutSet = useMemo(
+    () => new Set(selectedCuts.map((cutNo) => cutNo.toLocaleLowerCase())),
+    [selectedCuts],
+  );
+  const inSelectedCuts = (row: CutDetailRow) =>
+    selectedCutSet.has(String(row.Cut ?? "").trim().toLocaleLowerCase());
   const selectedCutUnapprovedCount = useMemo(
-    () =>
-      cutDetails.filter(
-        (row) => String(row.Cut ?? "").trim() === selectedCut && !row.IsApproved,
-      ).length,
-    [cutDetails, selectedCut],
+    () => cutDetails.filter((row) => inSelectedCuts(row) && !row.IsApproved).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cutDetails, selectedCutSet],
   );
   const selectedCutApprovedCount = useMemo(
-    () =>
-      cutDetails.filter(
-        (row) => String(row.Cut ?? "").trim() === selectedCut && row.IsApproved,
-      ).length,
-    [cutDetails, selectedCut],
+    () => cutDetails.filter((row) => inSelectedCuts(row) && row.IsApproved).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cutDetails, selectedCutSet],
   );
   const selectedCutHasActiveCoupons = useMemo(
-    () =>
-      cutDetails.some(
-        (row) =>
-          String(row.Cut ?? "").trim() === selectedCut &&
-          Number(row.ActiveCouponCount) > 0,
-      ),
-    [cutDetails, selectedCut],
+    () => cutDetails.some((row) => inSelectedCuts(row) && Number(row.ActiveCouponCount) > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cutDetails, selectedCutSet],
   );
+  const hasSelectedCuts = selectedCuts.length > 0;
+  const cutListLabel = (cutNos: string[]) =>
+    cutNos.length === 1 ? `Cut ${cutNos[0]}` : `${cutNos.length} Cuts (${cutNos.join(", ")})`;
   const [styleBulletins, setStyleBulletins] = useState<StyleBulletinRow[]>([]);
   // Operations to include in coupon generation — defaults to "all" (set
   // whenever a fresh style bulletin loads, see the fetch effect below) so
@@ -966,7 +968,7 @@ export default function OpenOrderPage() {
     setRowAttachments({});
     setPreviewFile(null);
     setCutDetailSource(null);
-    setSelectedCut("");
+    setSelectedCuts([]);
 
     if (!activeSearchQuery) {
       setCutDetails([]);
@@ -1183,32 +1185,34 @@ export default function OpenOrderPage() {
   };
 
   const handleDeleteCut = async () => {
-    const cutNo = cutPendingDeletion;
-    if (!cutNo || !activeSearchQuery) {
+    const cutNos = cutPendingDeletion;
+    if (!cutNos?.length || !activeSearchQuery) {
       setCutDeleteError("No active Work Order or Cut was found.");
       return;
     }
 
-    setDeletingCutNo(cutNo);
+    setDeletingCutNo(cutNos.join(", "));
     setCutDeleteError("");
     try {
+      // One all-or-nothing request: if any Cut can't be deleted, none are.
       const response = await fetch("/api/open-order/bundles", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workOrder: activeSearchQuery, cutNo }),
+        body: JSON.stringify({ workOrder: activeSearchQuery, cutNos }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(data?.error || "Unable to delete the generated cut.");
+        throw new Error(data?.error || "Unable to delete the generated cuts.");
       }
-      setCutDetails((rows) => rows.filter(
-        (row) => String(row.Cut ?? "").trim().toLocaleLowerCase() !== cutNo.toLocaleLowerCase(),
-      ));
-      setSelectedCut("");
+      const deletedSet = new Set(cutNos.map((cutNo) => cutNo.toLocaleLowerCase()));
+      setCutDetails((rows) =>
+        rows.filter((row) => !deletedSet.has(String(row.Cut ?? "").trim().toLocaleLowerCase())),
+      );
+      setSelectedCuts([]);
       setCutPendingDeletion(null);
     } catch (error) {
       setCutDeleteError(
-        error instanceof Error ? error.message : "Unable to delete the generated cut.",
+        error instanceof Error ? error.message : "Unable to delete the generated cuts.",
       );
     } finally {
       setDeletingCutNo(null);
@@ -1229,6 +1233,7 @@ export default function OpenOrderPage() {
     setApproving(true);
     setApproveError("");
     try {
+      // One request, one transaction: every selected Cut changes or none does.
       const response = await fetch("/api/open-order/bundles", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -1239,20 +1244,25 @@ export default function OpenOrderPage() {
             : { approvedBy: user?.email || user?.displayName || "" }),
           ...(approval.type === "bundle"
             ? { reportRowId: approval.row.RowId }
-            : { cutNo: approval.cutNo }),
+            : { cutNos: approval.cutNos }),
         }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         throw new Error(data?.error || failureMessage);
       }
-      const isAffectedRow = (row: CutDetailRow) =>
-        approval.type === "bundle"
-          ? row.RowId === approval.row.RowId
-          : String(row.Cut ?? "").trim().toLocaleLowerCase() ===
-            approval.cutNo.toLocaleLowerCase();
+      const affectedCuts =
+        approval.type === "cut"
+          ? new Set(approval.cutNos.map((cutNo) => cutNo.toLocaleLowerCase()))
+          : null;
       setCutDetails((rows) =>
-        rows.map((row) => (isAffectedRow(row) ? { ...row, IsApproved: !isUnapprove } : row)),
+        rows.map((row) =>
+          (approval.type === "bundle"
+            ? row.RowId === approval.row.RowId
+            : affectedCuts?.has(String(row.Cut ?? "").trim().toLocaleLowerCase()))
+            ? { ...row, IsApproved: !isUnapprove }
+            : row,
+        ),
       );
       setPendingApproval(null);
     } catch (error) {
@@ -1376,71 +1386,67 @@ export default function OpenOrderPage() {
                 <>
                   {hasGeneratedBundles && (
                     <>
-                      <select
-                        aria-label="Choose a Cut to approve or delete all of its bundles"
-                        value={selectedCut}
-                        onChange={(event) => setSelectedCut(event.target.value)}
-                        className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-rose-500"
-                      >
-                        <option value="">Choose Cut…</option>
-                        {generatedCuts.map((cutNo) => (
-                          <option key={cutNo} value={cutNo}>Cut {cutNo}</option>
-                        ))}
-                      </select>
+                      <MultiSelect
+                        ariaLabel="Choose Cuts to approve or delete all of their bundles"
+                        placeholder="Choose Cuts…"
+                        value={selectedCuts}
+                        onChange={setSelectedCuts}
+                        options={generatedCuts.map((cutNo) => ({ value: cutNo, label: `Cut ${cutNo}` }))}
+                      />
                       <button
                         type="button"
-                        disabled={!selectedCut || deletingCutNo !== null}
+                        disabled={!hasSelectedCuts || deletingCutNo !== null}
                         onClick={() => {
                           setCutDeleteError("");
-                          setCutPendingDeletion(selectedCut);
+                          setCutPendingDeletion(selectedCuts);
                         }}
                         className="bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 py-1.5 px-3 rounded-xl font-bold transition-all shadow-sm cursor-pointer text-xs flex items-center justify-center gap-1.5"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Cut</span>
+                        <span>Delete Cut{selectedCuts.length > 1 ? "s" : ""}</span>
                       </button>
                       <button
                         type="button"
-                        disabled={!selectedCut || selectedCutUnapprovedCount === 0 || approving}
+                        disabled={!hasSelectedCuts || selectedCutUnapprovedCount === 0 || approving}
                         title={
-                          selectedCut && selectedCutUnapprovedCount === 0
-                            ? "Every bundle in this Cut is already approved"
+                          hasSelectedCuts && selectedCutUnapprovedCount === 0
+                            ? "Every bundle in the selected Cuts is already approved"
                             : undefined
                         }
                         onClick={() => {
                           setApproveError("");
-                          setPendingApproval({ action: "approve", type: "cut", cutNo: selectedCut });
+                          setPendingApproval({ action: "approve", type: "cut", cutNos: selectedCuts });
                         }}
                         className="bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 py-1.5 px-3 rounded-xl font-bold transition-all shadow-sm cursor-pointer text-xs flex items-center justify-center gap-1.5"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Approve Cut</span>
+                        <span>Approve Cut{selectedCuts.length > 1 ? "s" : ""}</span>
                       </button>
                       <button
                         type="button"
                         disabled={
-                          !selectedCut ||
+                          !hasSelectedCuts ||
                           selectedCutApprovedCount === 0 ||
                           selectedCutHasActiveCoupons ||
                           approving
                         }
                         title={
-                          !selectedCut
+                          !hasSelectedCuts
                             ? undefined
                             : selectedCutApprovedCount === 0
-                              ? "No bundle in this Cut is approved"
+                              ? "No bundle in the selected Cuts is approved"
                               : selectedCutHasActiveCoupons
-                                ? "Coupons have been generated for this Cut. Delete them first, then unapprove."
+                                ? "Coupons have been generated for a selected Cut. Delete them first, then unapprove."
                                 : undefined
                         }
                         onClick={() => {
                           setApproveError("");
-                          setPendingApproval({ action: "unapprove", type: "cut", cutNo: selectedCut });
+                          setPendingApproval({ action: "unapprove", type: "cut", cutNos: selectedCuts });
                         }}
                         className="bg-white border border-amber-200 hover:bg-amber-50 text-amber-700 disabled:cursor-not-allowed disabled:opacity-50 py-1.5 px-3 rounded-xl font-bold transition-all shadow-sm cursor-pointer text-xs flex items-center justify-center gap-1.5"
                       >
                         <Undo2 className="w-3.5 h-3.5" />
-                        <span>Unapprove Cut</span>
+                        <span>Unapprove Cut{selectedCuts.length > 1 ? "s" : ""}</span>
                       </button>
                     </>
                   )}
@@ -1563,10 +1569,10 @@ export default function OpenOrderPage() {
               {pendingApproval.action === "unapprove"
                 ? pendingApproval.type === "bundle"
                   ? "Unapprove bundle?"
-                  : `Unapprove all bundles for Cut ${pendingApproval.cutNo}?`
+                  : `Unapprove all bundles for ${cutListLabel(pendingApproval.cutNos)}?`
                 : pendingApproval.type === "bundle"
                   ? "Approve generated bundle?"
-                  : `Approve all bundles for Cut ${pendingApproval.cutNo}?`}
+                  : `Approve all bundles for ${cutListLabel(pendingApproval.cutNos)}?`}
             </h2>
             <p className="mt-2 text-sm text-slate-600">
               {pendingApproval.action === "unapprove" ? (
@@ -1580,7 +1586,7 @@ export default function OpenOrderPage() {
                   ) : (
                     <>
                       {selectedCutApprovedCount} approved bundle
-                      {selectedCutApprovedCount === 1 ? "" : "s"} in this Cut will be removed from
+                      {selectedCutApprovedCount === 1 ? "" : "s"} in the selected Cut{pendingApproval.cutNos.length === 1 ? "" : "s"} will be removed from
                       Coupon Generation.
                     </>
                   )}{" "}
@@ -1596,7 +1602,7 @@ export default function OpenOrderPage() {
               ) : (
                 <>
                   {selectedCutUnapprovedCount} unapproved bundle
-                  {selectedCutUnapprovedCount === 1 ? "" : "s"} in this Cut will become available
+                  {selectedCutUnapprovedCount === 1 ? "" : "s"} in the selected Cut{pendingApproval.cutNos.length === 1 ? "" : "s"} will become available
                   in Coupon Generation.
                 </>
               )}
@@ -1654,15 +1660,15 @@ export default function OpenOrderPage() {
         >
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <h2 id="delete-cut-title" className="text-base font-bold text-slate-900">
-              Delete all bundles for Cut {cutPendingDeletion}?
+              Delete all bundles for {cutListLabel(cutPendingDeletion)}?
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              This deletes every active generated bundle for this Cut in one action and releases
+              This deletes every active generated bundle for {cutPendingDeletion.length === 1 ? "this Cut" : "each selected Cut"} and releases
               their planning allocations.
             </p>
             {selectedCutHasActiveCoupons && (
               <p className="mt-2 text-sm text-amber-700">
-                Coupons exist for one or more bundles in this Cut. Delete them first, then delete the bundles.
+                Coupons exist for one or more bundles in the selected Cuts. Delete them first, then delete the bundles.
               </p>
             )}
             {cutDeleteError && (
