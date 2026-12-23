@@ -115,6 +115,7 @@ function drawCutGroup(
   y: number,
   cutNo: string,
   cutRows: CorReportBundleRow[],
+  cumulativePcs: number | null,
 ) {
   const first = cutRows[0];
   doc.lineWidth(0.6).strokeColor(BLACK);
@@ -146,9 +147,24 @@ function drawCutGroup(
     colX += col.width;
   });
 
-  cutRows.forEach((row, index) => {
+  // Two trailing rows with a single PCS entry each: running total up to and
+  // including this box (blank for the first box), then this box's own total.
+  const boxTotal = cutRows.reduce((sum, row) => sum + row.bundleQty, 0);
+  const pcsColIndex = DETAIL_COLS.findIndex((col) => col.label === "PCS");
+  const tableRows = [
+    ...cutRows.map((row, index) => [String(index + 1), row.inseam || "—", row.size || "—", serialRangeLabel(row), String(row.bundleQty), ""]),
+    DETAIL_COLS.map((_, i) => (i === pcsColIndex && cumulativePcs !== null ? String(cumulativePcs) : "")),
+    DETAIL_COLS.map((_, i) => (i === pcsColIndex ? String(boxTotal) : "")),
+  ];
+  tableRows.forEach((values, index) => {
     const rowY = detailTop + DETAIL_ROW_HEIGHT * (index + 1);
-    const values = [String(index + 1), row.inseam || "—", row.size || "—", serialRangeLabel(row), String(row.bundleQty), ""];
+    const isTotalRow = index >= cutRows.length;
+    if (isTotalRow) {
+      // Total rows: one full-width cell (no inner borders), value centred.
+      doc.rect(x, rowY, GROUP_WIDTH, DETAIL_ROW_HEIGHT).stroke();
+      cellText(doc, values[pcsColIndex], x, rowY, GROUP_WIDTH, { align: "center" });
+      return;
+    }
     let cx = x;
     DETAIL_COLS.forEach((col, colIndex) => {
       doc.rect(cx, rowY, col.width, DETAIL_ROW_HEIGHT).stroke();
@@ -248,10 +264,18 @@ export async function generateCorSheetPdf(
   const cutNos = sortedCuts(rows);
   const rowsByCut = new Map(cutNos.map((cutNo) => [cutNo, rows.filter((row) => row.cutNo === cutNo)]));
 
+  // Running PCS total across boxes, in the same order they are drawn.
+  const cumulativeByCut = new Map<string, number>();
+  let runningPcs = 0;
+  cutNos.forEach((cutNo) => {
+    runningPcs += rowsByCut.get(cutNo)!.reduce((sum, row) => sum + row.bundleQty, 0);
+    cumulativeByCut.set(cutNo, runningPcs);
+  });
+
   for (let i = 0; i < cutNos.length; i += groupsPerRow) {
     const rowCuts = cutNos.slice(i, i + groupsPerRow);
     const maxBundles = Math.max(...rowCuts.map((cutNo) => rowsByCut.get(cutNo)!.length));
-    const blockHeight = GROUP_HEADER_ROWS * GROUP_ROW_HEIGHT + (maxBundles + 1) * DETAIL_ROW_HEIGHT + GROUP_GAP;
+    const blockHeight = GROUP_HEADER_ROWS * GROUP_ROW_HEIGHT + (maxBundles + 3) * DETAIL_ROW_HEIGHT + GROUP_GAP;
 
     if (doc.y + blockHeight > bottom) {
       doc.addPage();
@@ -262,7 +286,7 @@ export async function generateCorSheetPdf(
     const blockTop = doc.y;
     rowCuts.forEach((cutNo, groupIndex) => {
       const x = left + groupIndex * (GROUP_WIDTH + GROUP_GAP);
-      drawCutGroup(doc, x, blockTop, cutNo, rowsByCut.get(cutNo)!);
+      drawCutGroup(doc, x, blockTop, cutNo, rowsByCut.get(cutNo)!, cutNo === cutNos[0] ? null : cumulativeByCut.get(cutNo)!);
     });
     doc.y = blockTop + blockHeight;
   }
