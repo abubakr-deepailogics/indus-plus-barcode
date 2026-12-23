@@ -275,14 +275,14 @@ export async function generateCorSheetPdf(
 // each bundle gets one line of identical stickers (one per garment panel).
 // Each sticker is a 2-column Label | Value grid with W/O, CUT, B, SIZE, IL,
 // Sr, Q, Shd, Shk, and SIZE / Sr printed as black bands.
-// ponytail: fixed 7 stickers per bundle, matching the template's print area (G:Z).
+// ponytail: fixed 9 stickers per bundle row, sized to fit A4 landscape.
 // Make it a per-style setting if panel counts differ between styles.
-const STICKERS_PER_BUNDLE = 7;
-const STICKER_GAP = 6;
-const STICKER_LABEL_WIDTH = 30;
-const STICKER_ROW_HEIGHT = 10;
-const STICKER_BAND_HEIGHT = 14;
-const BUNDLE_GAP = 8;
+const STICKERS_PER_BUNDLE = 9;
+const STICKER_GAP = 4;
+const STICKER_LABEL_WIDTH = 20;
+const STICKER_ROW_HEIGHT = 7;
+const STICKER_BAND_HEIGHT = 9;
+const BUNDLE_GAP = 6;
 
 type StickerField = { label: string; value: string; band?: boolean; lead?: boolean };
 
@@ -317,7 +317,7 @@ function drawSticker(
   let rowY = y;
   fields.forEach((field) => {
     const height = fieldHeight(field);
-    const fontSize = field.band || field.lead ? 9 : 7;
+    const fontSize = field.band || field.lead ? 6.5 : 5.5;
     if (field.band) doc.rect(x, rowY, width, height).fill(BLACK);
     doc.lineWidth(0.4).strokeColor(BLACK);
     doc.rect(x, rowY, STICKER_LABEL_WIDTH, height).stroke();
@@ -326,8 +326,8 @@ function drawSticker(
     doc.fillColor(field.band ? "#ffffff" : BLACK).fontSize(fontSize);
     const textY = rowY + (height - fontSize * 1.15) / 2;
     const options: PDFKit.Mixins.TextOptions = { lineBreak: false, ellipsis: true };
-    boldText(doc, field.label, x + 2, textY, { ...options, width: STICKER_LABEL_WIDTH - 4, align: "center" });
-    boldText(doc, field.value || "—", x + STICKER_LABEL_WIDTH + 3, textY, { ...options, width: valueWidth - 6 });
+    boldText(doc, field.label, x + 1, textY, { ...options, width: STICKER_LABEL_WIDTH - 2, align: "center" });
+    boldText(doc, field.value || "—", x + STICKER_LABEL_WIDTH + 2, textY, { ...options, width: valueWidth - 4 });
     doc.fillColor(BLACK);
     rowY += height;
   });
@@ -357,15 +357,19 @@ export async function generateBundlingTicketsPdf(
   );
   const cutCounters = new Map<string, number>();
   let y = top;
+  let currentCut: string | null = null;
   orderedRows.forEach((row) => {
     const cutSequence = (cutCounters.get(row.cutNo) ?? 0) + 1;
     cutCounters.set(row.cutNo, cutSequence);
     const fields = stickerFields(meta, row, cutSequence);
     const stickerHeight = fields.reduce((sum, field) => sum + fieldHeight(field), 0);
-    if (y + stickerHeight > pageBottom) {
+    // One cut per page: start a new page whenever the cut changes or the page is full.
+    const cutChanged = currentCut !== null && currentCut !== row.cutNo;
+    if (cutChanged || y + stickerHeight > pageBottom) {
       doc.addPage();
       y = top;
     }
+    currentCut = row.cutNo;
     for (let i = 0; i < STICKERS_PER_BUNDLE; i += 1) {
       drawSticker(doc, left + i * (stickerWidth + STICKER_GAP), y, stickerWidth, fields);
     }
