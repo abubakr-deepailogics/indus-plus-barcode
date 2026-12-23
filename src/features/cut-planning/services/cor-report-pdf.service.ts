@@ -77,10 +77,24 @@ export function serialRangeLabel(row: Pick<CorReportBundleRow, "bundleQty">): st
   return row.bundleQty > 0 ? `1 TO ${row.bundleQty}` : "—";
 }
 
+// Leading number of a cut ("12B1-2" → 12). Cuts order by it, but split cuts of
+// one source cut (12C3, 12B1, 12C3-2, 12B1-2) keep the order they were entered /
+// generated in — never regrouped alphabetically.
+function cutPrefixNumber(cutNo: string): number {
+  const match = /^\s*(\d+)/.exec(cutNo);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
+// Stable: equal prefixes keep first-appearance (generation) order.
+function compareCutsKeepingEntryOrder(a: string, b: string): number {
+  const left = cutPrefixNumber(a);
+  const right = cutPrefixNumber(b);
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function sortedCuts(rows: CorReportBundleRow[]): string[] {
-  return [...new Set(rows.map((row) => row.cutNo))].sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true }),
-  );
+  return [...new Set(rows.map((row) => row.cutNo))].sort(compareCutsKeepingEntryOrder);
 }
 
 // Plain-form layout matching the client's own "Cut Order Report" (IPL-CQR-
@@ -374,11 +388,10 @@ export async function generateBundlingTicketsPdf(
   const pageBottom = doc.page.height - doc.page.margins.bottom;
   const stickerWidth = (pageWidth - STICKER_GAP * (STICKERS_PER_BUNDLE - 1)) / STICKERS_PER_BUNDLE;
 
-  // Group tickets by cut (12A1 all together, then 12B1…) — Array.sort is stable,
+  // Group tickets by cut, in entry order (12C3, 12B1, 12C3-2…) — Array.sort is stable,
   // so bundles keep their generation order inside each cut.
-  const orderedRows = [...rows].sort((a, b) =>
-    a.cutNo.localeCompare(b.cutNo, undefined, { numeric: true }),
-  );
+  const cutOrder = new Map(sortedCuts(rows).map((cutNo, index) => [cutNo, index]));
+  const orderedRows = [...rows].sort((a, b) => cutOrder.get(a.cutNo)! - cutOrder.get(b.cutNo)!);
   const cutCounters = new Map<string, number>();
   let y = top;
   let currentCut: string | null = null;

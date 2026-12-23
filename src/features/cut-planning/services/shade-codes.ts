@@ -25,25 +25,27 @@ export type ShadeSlot = {
 };
 
 /**
- * Shade split slots for one Cut. A Cut has one Cut Planning row per inseam,
- * normally all carrying the same shade text, so rows aren't summed: each
- * shade gets as many slots as its highest repeat count in any single row.
- * ["B1-B1", "B1-B1"] → B1, B1#2; ["A1-B1", "B1-B1"] → A1, B1, B1#2.
+ * Shade split slots for one Cut, in the exact order they were entered. A Cut
+ * has one Cut Planning row per inseam, normally all carrying the same shade
+ * text, so rows aren't summed: each row contributes its own sequence, and a
+ * slot (shade + repeat number) seen in any row appears once, where it was first
+ * entered. "C3-B1-C3-B1" → C3, B1, C3#2, B1#2 (never regrouped to C3, C3#2, B1, B1#2).
  */
 export function cutShadeSlots(shadeValues: unknown[]): ShadeSlot[] {
-  const maxCounts = new Map<string, number>();
+  const slots: ShadeSlot[] = [];
+  const seen = new Set<string>();
   for (const value of shadeValues) {
     const counts = new Map<string, number>();
-    for (const shade of splitShadeCodes(value)) counts.set(shade, (counts.get(shade) ?? 0) + 1);
-    for (const [shade, count] of counts) maxCounts.set(shade, Math.max(maxCounts.get(shade) ?? 0, count));
+    for (const shade of splitShadeCodes(value)) {
+      const occurrence = (counts.get(shade) ?? 0) + 1;
+      counts.set(shade, occurrence);
+      const key = occurrence === 1 ? shade : `${shade}#${occurrence}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      slots.push({ key, shade, occurrence });
+    }
   }
-  return [...maxCounts].flatMap(([shade, count]) =>
-    Array.from({ length: count }, (_, index) => ({
-      key: index === 0 ? shade : `${shade}#${index + 1}`,
-      shade,
-      occurrence: index + 1,
-    })),
-  );
+  return slots;
 }
 
 /** Default Cut No. for a split: "12" + B1 → "12B1", its repeat → "12B1-2". */

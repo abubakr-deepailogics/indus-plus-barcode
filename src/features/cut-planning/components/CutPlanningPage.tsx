@@ -105,6 +105,29 @@ const matrixInseamBoundaryClass = (
   return "";
 };
 
+// Default pixel widths of the matrix columns; the user can drag a header edge
+// to resize one and the choice is remembered in this browser.
+const MATRIX_DEFAULT_WIDTHS: Record<string, number> = {
+  date: 128,
+  "marker-no": 96,
+  "cut-no": 96,
+  "marker-plies": 124,
+  "ply-type": 112,
+  "re-cut": 64,
+  total: 72,
+  "transaction-count": 130,
+  shrinkage: 96,
+  shade: 96,
+  "calculated-required": 150,
+  "marker-width": 130,
+  "marker-length": 130,
+  actions: 44,
+};
+const MATRIX_SIZE_COLUMN_WIDTH = 64;
+const MATRIX_MIN_COLUMN_WIDTH = 36;
+const MATRIX_MAX_COLUMN_WIDTH = 600;
+const MATRIX_WIDTHS_STORAGE_KEY = "cut-planning-matrix-column-widths";
+
 function makePlan(group: CutPlanningInseamGroup): CutPlanRow {
   return {
     sourceInseam: group.inseam,
@@ -182,6 +205,23 @@ export default function CutPlanningPage() {
   const [pinnedMatrixColumnIds, setPinnedMatrixColumnIds] = useState<string[]>(
     [],
   );
+  const [matrixColumnWidths, setMatrixColumnWidths] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(MATRIX_WIDTHS_STORAGE_KEY) ?? "{}");
+      if (stored && typeof stored === "object") {
+        setMatrixColumnWidths(
+          Object.fromEntries(
+            Object.entries(stored).filter(
+              ([, width]) => typeof width === "number" && Number.isFinite(width),
+            ),
+          ) as Record<string, number>,
+        );
+      }
+    } catch {
+      // Corrupt or unavailable storage: fall back to the default widths.
+    }
+  }, []);
   useEffect(() => {
     const updateMatrixHeight = () => {
       const matrixTop = matrixRef.current?.getBoundingClientRect().top;
@@ -398,7 +438,9 @@ export default function CutPlanningPage() {
         ? type === "header"
           ? `sticky z-30 bg-slate-100 ${matrixPinSide(columnId) === "left" ? "shadow-[2px_0_3px_-3px_rgb(15_23_42)]" : "shadow-[-2px_0_3px_-3px_rgb(15_23_42)]"}`
           : `sticky z-20 ${matrixPinSide(columnId) === "left" ? "shadow-[2px_0_3px_-3px_rgb(15_23_42)]" : "shadow-[-2px_0_3px_-3px_rgb(15_23_42)]"}`
-        : ""
+        : type === "header"
+          ? "relative"
+          : ""
     }`,
   });
   const matrixPinButton = (columnId: string, label: string) => {
@@ -417,6 +459,71 @@ export default function CutPlanningPage() {
       </button>
     );
   };
+
+  const matrixColumnWidth = (columnId: string) =>
+    matrixColumnWidths[columnId] ??
+    MATRIX_DEFAULT_WIDTHS[columnId] ??
+    MATRIX_SIZE_COLUMN_WIDTH;
+  const matrixTableWidth = matrixColumnOrder.reduce(
+    (sum, columnId) => sum + matrixColumnWidth(columnId),
+    0,
+  );
+  const startMatrixColumnResize = (
+    event: React.PointerEvent<HTMLElement>,
+    columnId: string,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = matrixColumnWidth(columnId);
+    const onMove = (moveEvent: PointerEvent) => {
+      const width = Math.min(
+        MATRIX_MAX_COLUMN_WIDTH,
+        Math.max(MATRIX_MIN_COLUMN_WIDTH, Math.round(startWidth + moveEvent.clientX - startX)),
+      );
+      setMatrixColumnWidths((current) => ({ ...current, [columnId]: width }));
+    };
+    const onEnd = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("pointercancel", onEnd);
+      setMatrixColumnWidths((current) => {
+        try {
+          window.localStorage.setItem(MATRIX_WIDTHS_STORAGE_KEY, JSON.stringify(current));
+        } catch {
+          // Storage full/blocked: the resize still applies for this session.
+        }
+        return current;
+      });
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onEnd);
+  };
+  const resetMatrixColumnWidth = (columnId: string) =>
+    setMatrixColumnWidths((current) => {
+      const { [columnId]: _removed, ...rest } = current;
+      void _removed;
+      try {
+        window.localStorage.setItem(MATRIX_WIDTHS_STORAGE_KEY, JSON.stringify(rest));
+      } catch {
+        // Ignore: see startMatrixColumnResize.
+      }
+      return rest;
+    });
+  const matrixResizeHandle = (columnId: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize column"
+      title="Drag to resize · double-click to reset"
+      onPointerDown={(event) => startMatrixColumnResize(event, columnId)}
+      onDoubleClick={() => resetMatrixColumnWidth(columnId)}
+      className="absolute right-0 top-0 z-40 h-full w-1.5 cursor-col-resize touch-none select-none hover:bg-indigo-400/60"
+    />
+  );
 
   useLayoutEffect(() => {
     const table = matrixScrollRef.current?.querySelector("table");
@@ -1419,7 +1526,15 @@ export default function CutPlanningPage() {
       className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:mx-[calc((min(2400px,calc(100vw-3rem))-100%)/-2)] xl:w-[min(2400px,calc(100vw-3rem))]"
     >
       <div ref={matrixScrollRef} className="overscroll-contain overflow-x-auto overflow-y-auto" style={matrixHeight == null ? undefined : { height: matrixHeight }}>
-        <table className="h-full min-w-max w-full border-collapse text-xs">
+        <table
+          className="h-full border-collapse text-xs"
+          style={{ tableLayout: "fixed", width: matrixTableWidth, minWidth: "100%" }}
+        >
+          <colgroup>
+            {matrixColumnOrder.map((columnId) => (
+              <col key={columnId} style={{ width: matrixColumnWidth(columnId) }} />
+            ))}
+          </colgroup>
           <thead className="sticky top-0 z-10 bg-slate-100 text-left text-slate-600">
             <tr>
               {matrixLeadColumns.map(([columnId]) => (
@@ -1475,6 +1590,7 @@ export default function CutPlanningPage() {
                   )}
                 >
                   <span className="flex items-center gap-1">{heading === "Actions" ? "" : heading} {matrixPinButton(columnId, heading.toLowerCase())}</span>
+                  {matrixResizeHandle(columnId)}
                 </th>
               )),
             )}
@@ -1490,6 +1606,7 @@ export default function CutPlanningPage() {
                 >
                   <span className="group/header flex items-center gap-1">
                     {heading} {matrixPinButton(columnId, heading)}
+                    {matrixResizeHandle(columnId)}
                     {/* Compact, always-visible trigger; the Cut no. inputs are
                         sized to this header's width so columns stay aligned. */}
                     {columnId === "cut-no" && (
@@ -1515,6 +1632,7 @@ export default function CutPlanningPage() {
                   >
                     {/* Pin sits before the size so the label right-aligns with the Less / Over and Will be cut values. */}
                     <span className="flex items-center justify-end gap-1">{matrixPinButton(matrixSizeColumnId(group, size), `size ${size}`)} {size}</span>
+                    {matrixResizeHandle(matrixSizeColumnId(group, size))}
                   </th>
                 )),
               )}
@@ -1557,7 +1675,7 @@ export default function CutPlanningPage() {
                           planDate: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-32`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("marker-no", "p-0")}>
@@ -1568,7 +1686,7 @@ export default function CutPlanningPage() {
                           markerNo: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-24`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("cut-no", "p-0")}>
@@ -1579,7 +1697,7 @@ export default function CutPlanningPage() {
                           cutNo: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-24`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("marker-plies", "p-0")}>
@@ -1594,7 +1712,7 @@ export default function CutPlanningPage() {
                           markerPlies: numeric(event.target.value),
                         })
                       }
-                      className={`${cellClass} w-28`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("ply-type", "p-0")}>
@@ -1606,7 +1724,7 @@ export default function CutPlanningPage() {
                           plyType: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-28`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   {groups.flatMap((group) =>
@@ -1637,7 +1755,7 @@ export default function CutPlanningPage() {
                                 event.target.value,
                               )
                             }
-                            className={`${cellClass} w-16 text-right`}
+                            className={`${cellClass} w-full text-right`}
                           />
                         </td>
                       );
@@ -1655,7 +1773,7 @@ export default function CutPlanningPage() {
                           reCutQty: numeric(event.target.value),
                         })
                       }
-                      className={`${cellClass} w-16 text-right`}
+                      className={`${cellClass} w-full text-right`}
                     />
                   </td>
                   <td {...matrixCellProps("total", "cell-value")}>{displayNumber(total)}</td>
@@ -1670,7 +1788,7 @@ export default function CutPlanningPage() {
                           shrinkage: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-24`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("shade", "p-0")}>
@@ -1681,7 +1799,7 @@ export default function CutPlanningPage() {
                           shade: event.target.value,
                         })
                       }
-                      className={`${cellClass} w-24`}
+                      className={`${cellClass} w-full`}
                     />
                   </td>
                   <td {...matrixCellProps("calculated-required", "p-0")}>
@@ -1693,7 +1811,7 @@ export default function CutPlanningPage() {
                       readOnly
                       aria-label="Calculated required fabric in metres"
                       title="Calculated as marker length × marker plies"
-                      className={`${cellClass} w-24 cursor-default bg-slate-50 text-right text-slate-700`}
+                      className={`${cellClass} w-full cursor-default bg-slate-50 text-right text-slate-700`}
                     />
                   </td>
                   <td {...matrixCellProps("marker-width", "p-0")}>
@@ -1711,7 +1829,7 @@ export default function CutPlanningPage() {
                               : numeric(event.target.value),
                         })
                       }
-                      className={`${cellClass} w-24 text-right`}
+                      className={`${cellClass} w-full text-right`}
                     />
                   </td>
                   <td {...matrixCellProps("marker-length", "p-0")}>
@@ -1729,7 +1847,7 @@ export default function CutPlanningPage() {
                               : numeric(event.target.value),
                         })
                       }
-                      className={`${cellClass} w-24 text-right`}
+                      className={`${cellClass} w-full text-right`}
                     />
                   </td>
                   <td {...matrixCellProps("actions", "p-0")}>
