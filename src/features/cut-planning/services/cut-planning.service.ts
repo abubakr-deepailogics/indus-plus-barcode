@@ -23,11 +23,11 @@ import { calculateRequiredFabricMetres } from "./calculated-requirement";
 const SOURCE_TABLE = "dbo.S_WorkOrderSizeWiseQtyViewPITS";
 const MAX_PLANS = 250;
 
-// The planning view has no sale order column, and the ERP cut detail has no
-// rows for a work order planned and cut in PIT, so fall back to the ERP style
-// bulletin. Blank values count as missing so an empty cut detail value
-// doesn't hide the bulletin's.
-const saleOrderNoSql = (workOrderExpr: string) => `COALESCE(
+// Sale order: the planning view's SaleOrderNo first; when it's blank, the ERP
+// cut detail (which has no rows for a work order planned and cut in PIT), then
+// the ERP style bulletin. Blank values count as missing at every step.
+const blankToNull = (expr: string) => `NULLIF(LTRIM(RTRIM(${expr})), '')`;
+const fallbackSaleOrderNoSql = (workOrderExpr: string) => `COALESCE(
   (SELECT TOP (1) NULLIF(LTRIM(RTRIM(cd.[Sale Order No])), '')
    FROM ${CUT_DETAIL_VIEW} cd
    WHERE cd.[Work Order #] = ${workOrderExpr}
@@ -70,7 +70,10 @@ export async function searchCutPlanningWorkOrders(filters: {
       saleOrder.SaleOrderNo AS saleOrderNo
     FROM ${SOURCE_TABLE} source
     OUTER APPLY (
-      SELECT ${saleOrderNoSql("source.WorkOrderNo")} AS SaleOrderNo
+      SELECT COALESCE(
+        ${blankToNull("source.SaleOrderNo")},
+        ${fallbackSaleOrderNoSql("source.WorkOrderNo")}
+      ) AS SaleOrderNo
     ) saleOrder
     WHERE ${conditions.join(" AND ")}
     ORDER BY source.WorkOrderNo ${workOrder || customer || saleOrderNo ? "ASC" : "DESC"}
@@ -141,21 +144,25 @@ export async function getCutPlanning(workOrder: string): Promise<CutPlanningData
   }
 
   const [indusPool, pitPool] = await Promise.all([getPool("indusPlus"), getPool("pitSystem")]);
-  const [sourceRowsResult, saleOrderResult] = await Promise.all([
-    indusPool.request()
-      .input("workOrder", sql.NVarChar, trimmedWorkOrder)
-      .query(`
-        SELECT Customer, WorkOrderNo, WorkOrderDate, Color, StyleCode, StyleName,
-          StyleNo, Inseam, Size, SubNo, OrderQty, WillCutQty
-        FROM ${SOURCE_TABLE}
-        WHERE WorkOrderNo = @workOrder
-        ORDER BY Inseam, TRY_CONVERT(INT, Size), Size, SubNo
-      `),
-    indusPool.request()
-      .input("workOrder", sql.NVarChar, trimmedWorkOrder)
-      .query(`SELECT ${saleOrderNoSql("@workOrder")} AS SaleOrderNo`),
-  ]);
+  const sourceRowsResult = await indusPool.request()
+    .input("workOrder", sql.NVarChar, trimmedWorkOrder)
+    .query(`
+      SELECT Customer, WorkOrderNo, WorkOrderDate, Color, StyleCode, StyleName,
+        StyleNo, Inseam, Size, SubNo, OrderQty, WillCutQty, SaleOrderNo
+      FROM ${SOURCE_TABLE}
+      WHERE WorkOrderNo = @workOrder
+      ORDER BY Inseam, TRY_CONVERT(INT, Size), Size, SubNo
+    `);
   const sourceRows = sourceRowsResult.recordset as Array<Record<string, unknown>>;
+  const viewSaleOrderNo = sourceRows
+    .map((row) => String(row.SaleOrderNo ?? "").trim())
+    .find(Boolean);
+  const saleOrderNo = viewSaleOrderNo ?? (sourceRows.length === 0 ? "" : String(
+    (await indusPool.request()
+      .input("workOrder", sql.NVarChar, trimmedWorkOrder)
+      .query(`SELECT ${fallbackSaleOrderNoSql("@workOrder")} AS SaleOrderNo`)
+    ).recordset[0]?.SaleOrderNo ?? "",
+  ));
   const styleCode = String(sourceRows[0]?.StyleCode ?? "").trim();
   // The style's whole BOM (a few dozen lines): FABRIC items (main body +
   // pocketing/piping) and Fusing trims are picked out below, and Wash is read
@@ -231,7 +238,7 @@ export async function getCutPlanning(workOrder: string): Promise<CutPlanningData
   const metadata: CutPlanningMetadata | null = first ? {
     workOrder: trimmedWorkOrder,
     customerName: String(first.Customer ?? ""),
-    saleOrderNo: String(saleOrderResult.recordset[0]?.SaleOrderNo ?? ""),
+    saleOrderNo,
     accessItems,
     fabricItems,
     fusingItems,

@@ -38,7 +38,7 @@ export type CutPlanningBomItem = {
 export type CutPlanningMetadata = {
   workOrder: string;
   customerName: string;
-  /** ERP cut detail's sale order, else the ERP style bulletin's; empty when neither has one. */
+  /** Planning view's sale order, else ERP cut detail's, else ERP style bulletin's; empty when none has one. */
   saleOrderNo: string;
   accessItems: Array<{
     accessCode: string;

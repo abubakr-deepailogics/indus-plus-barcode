@@ -80,7 +80,9 @@ export async function fetchCorReportData(
 
   const meta: CorReportMeta = {
     workOrder,
-    saleOrderNo: String(firstCutDetail?.Sale_Order_No || planning.metadata?.saleOrderNo || ""),
+    // Planning's own fallback chain already includes the ERP cut detail; read
+    // it directly only when the work order isn't in the planning view.
+    saleOrderNo: String(planning.metadata?.saleOrderNo || firstCutDetail?.Sale_Order_No || ""),
     customerName: planning.metadata?.customerName ?? "",
     styleCode: planning.metadata?.styleCode ?? "",
     styleName: planning.metadata?.styleName ?? "",
