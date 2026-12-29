@@ -101,7 +101,7 @@ function sortedCuts(rows: CorReportBundleRow[]): string[] {
 // 04-34): a bordered header block (W/O, Style, P/O / Buyer, Fabric / Will
 // Cut Qty, Wash), then every Cut as its own 3-column group — Label | Value |
 // Marker — repeating Cut#/Shrk/Shade rows, followed by a bordered
-// B#/INSEAM/SIZE/UNIQUE N#/PCS/FAULT bundle table. Inseam is per bundle, not
+// B#/INSEAM/SIZE/UNIQUE N#/PCS/REMARKS bundle table. Inseam is per bundle, not
 // per cut: one Cut can span several inseams (one Cut Planning row each), so a
 // single header value would mislabel the other inseams' bundles.
 // Groups sit side by side across the page, wrapping as needed.
@@ -118,9 +118,10 @@ const DETAIL_COLS = [
   { label: "B#", width: 22 },
   { label: "INSEAM", width: 32 },
   { label: "SIZE", width: 36 },
-  { label: "UNIQUE N#", width: 56 },
+  { label: "UNIQUE N#", width: 48 },
   { label: "PCS", width: 26 },
-  { label: "FAULT", width: GROUP_WIDTH - 22 - 36 - 32 - 56 - 26 },
+  // 46pt: REMARKS in 7pt bold is ~35pt plus cell padding.
+  { label: "REMARKS", width: GROUP_WIDTH - 22 - 36 - 32 - 48 - 26 },
 ];
 
 function drawCutGroup(

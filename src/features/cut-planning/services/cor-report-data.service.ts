@@ -35,8 +35,8 @@ export async function fetchCorReportData(
 
   // With generated bundles, the ERP cut-detail view only supplies header
   // fields — a work order generated entirely inside Cut Planning/PIT returns
-  // zero rows there, so Sale Order No/Wash stay blank while Will Cut Qty and
-  // Fabric fall back to Cut Planning's own data below.
+  // zero rows there, so Sale Order No, Wash, Will Cut Qty and Fabric fall
+  // back to Cut Planning's own data below.
   // Without generated bundles, Cut Report shows indusPlus's cut detail (same
   // fallback as /api/open-order), so the bundles themselves come from there
   // and a failed lookup must surface instead of reading as "no bundles".
@@ -80,7 +80,7 @@ export async function fetchCorReportData(
 
   const meta: CorReportMeta = {
     workOrder,
-    saleOrderNo: String(firstCutDetail?.Sale_Order_No ?? ""),
+    saleOrderNo: String(firstCutDetail?.Sale_Order_No || planning.metadata?.saleOrderNo || ""),
     customerName: planning.metadata?.customerName ?? "",
     styleCode: planning.metadata?.styleCode ?? "",
     styleName: planning.metadata?.styleName ?? "",
