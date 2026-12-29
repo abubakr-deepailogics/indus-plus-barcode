@@ -149,6 +149,7 @@ export const GET = withRoute(async function GET(request: Request) {
             ...bundle,
             Customer_Name: planning.metadata?.customerName ?? "",
             Sale_Order_No: planning.metadata?.saleOrderNo ?? "",
+            Wash: planning.metadata?.wash ?? "",
             Fabric_Code_Main_Body:
               planning.metadata?.accessItems.map((item) => item.itemName).join(", ") ?? "",
           };
