@@ -236,80 +236,100 @@ export const POST = withRoute(async function POST(request: Request) {
     const totalRows = rows.length;
     const pool = await getPool("pitSystem");
 
-    // 1. Insert header
-    const headerResult = await pool
-      .request()
-      .input("title", sql.NVarChar(200), title)
-      .input("fromDate", sql.Date, fromDate)
-      .input("toDate", sql.Date, toDate)
-      .input("totalRows", sql.Int, totalRows)
-      .input("totalQty", sql.Int, preview.totalQty)
-      .input("totalAmount", sql.Decimal(18, 2), preview.totalAmount)
-      .input("createdBy", sql.NVarChar, createdBy)
-      .input("department", sql.NVarChar, department)
-      .query(`
-        -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
-        DECLARE @out TABLE (WageId INT);
-        INSERT INTO dbo.EmployeeWages
-          (Title, FromDate, ToDate, TotalCoupons, TotalQty, TotalAmount, CreatedBy, CreatedAt, Department)
-        OUTPUT inserted.WageId INTO @out (WageId)
-        VALUES (@title, @fromDate, @toDate, @totalRows, @totalQty, @totalAmount, @createdBy, GETDATE(), @department);
-        SELECT WageId FROM @out;
-      `);
+    // Header, rows and the coupon stamp commit together. Run separately, a
+    // failed stamp (step 3 timing out on ~100k audited coupons) left a wage
+    // the UI showed as created while its coupons stayed unpaid. Timeout is
+    // raised over the driver's 15s default for that UPDATE; @types/mssql
+    // doesn't declare the overrides argument, hence the cast.
+    const tx = new (sql.Transaction as unknown as new (
+      pool: sql.ConnectionPool,
+      overrides: { requestTimeout: number },
+    ) => sql.Transaction)(pool, { requestTimeout: 300_000 });
+    await tx.begin();
+    let wageId: number;
+    try {
+      // 1. Insert header
+      const headerResult = await tx
+        .request()
+        .input("title", sql.NVarChar(200), title)
+        .input("fromDate", sql.Date, fromDate)
+        .input("toDate", sql.Date, toDate)
+        .input("totalRows", sql.Int, totalRows)
+        .input("totalQty", sql.Int, preview.totalQty)
+        .input("totalAmount", sql.Decimal(18, 2), preview.totalAmount)
+        .input("createdBy", sql.NVarChar, createdBy)
+        .input("department", sql.NVarChar, department)
+        .query(`
+          -- OUTPUT ... INTO: a bare OUTPUT fails on a table with an audit trigger.
+          DECLARE @out TABLE (WageId INT);
+          INSERT INTO dbo.EmployeeWages
+            (Title, FromDate, ToDate, TotalCoupons, TotalQty, TotalAmount, CreatedBy, CreatedAt, Department)
+          OUTPUT inserted.WageId INTO @out (WageId)
+          VALUES (@title, @fromDate, @toDate, @totalRows, @totalQty, @totalAmount, @createdBy, GETDATE(), @department);
+          SELECT WageId FROM @out;
+        `);
 
-    const wageId = headerResult.recordset[0]?.WageId as number;
-    if (!wageId) throw new Error("Failed to insert wage header.");
+      wageId = headerResult.recordset[0]?.WageId as number;
+      if (!wageId) throw new Error("Failed to insert wage header.");
 
-    // 2. Batch insert detail rows (up to 200 at a time — 9 params per row
-    //    keeps this under SQL Server's ~2100 parameter cap).
-    const BATCH = 200;
-    for (let start = 0; start < rows.length; start += BATCH) {
-      const batch = rows.slice(start, start + BATCH);
-      const detailReq = pool.request().input("wageId", sql.Int, wageId);
-      const values: string[] = [];
+      // 2. Batch insert detail rows (up to 200 at a time — 9 params per row
+      //    keeps this under SQL Server's ~2100 parameter cap).
+      const BATCH = 200;
+      for (let start = 0; start < rows.length; start += BATCH) {
+        const batch = rows.slice(start, start + BATCH);
+        const detailReq = tx.request().input("wageId", sql.Int, wageId);
+        const values: string[] = [];
 
-      batch.forEach((r, i) => {
-        detailReq.input(`ec${i}`, sql.NVarChar, r.employeeCode);
-        detailReq.input(`en${i}`, sql.NVarChar, r.employeeName);
-        detailReq.input(`wo${i}`, sql.NVarChar, r.workOrder);
-        detailReq.input(`wd${i}`, sql.NVarChar, r.workDate);
-        detailReq.input(`op${i}`, sql.NVarChar, r.operation);
-        detailReq.input(`rt${i}`, sql.Decimal(18, 4), r.rate);
-        detailReq.input(`in${i}`, sql.Decimal(18, 4), r.incentive ?? 0);
-        detailReq.input(`bc${i}`, sql.Int, r.bundleCount);
-        detailReq.input(`qt${i}`, sql.Int, r.qty);
-        detailReq.input(`tp${i}`, sql.Decimal(18, 2), r.totalPay);
-        values.push(
-          `(@wageId, @ec${i}, @en${i}, @wo${i}, @wd${i}, @op${i}, @rt${i}, @in${i}, @bc${i}, @qt${i}, @tp${i})`,
-        );
-      });
+        batch.forEach((r, i) => {
+          detailReq.input(`ec${i}`, sql.NVarChar, r.employeeCode);
+          detailReq.input(`en${i}`, sql.NVarChar, r.employeeName);
+          detailReq.input(`wo${i}`, sql.NVarChar, r.workOrder);
+          detailReq.input(`wd${i}`, sql.NVarChar, r.workDate);
+          detailReq.input(`op${i}`, sql.NVarChar, r.operation);
+          detailReq.input(`rt${i}`, sql.Decimal(18, 4), r.rate);
+          detailReq.input(`in${i}`, sql.Decimal(18, 4), r.incentive ?? 0);
+          detailReq.input(`bc${i}`, sql.Int, r.bundleCount);
+          detailReq.input(`qt${i}`, sql.Int, r.qty);
+          detailReq.input(`tp${i}`, sql.Decimal(18, 2), r.totalPay);
+          values.push(
+            `(@wageId, @ec${i}, @en${i}, @wo${i}, @wd${i}, @op${i}, @rt${i}, @in${i}, @bc${i}, @qt${i}, @tp${i})`,
+          );
+        });
 
-      await detailReq.query(`
-        INSERT INTO dbo.EmployeeWageRows
-          (WageId, EmployeeCode, EmployeeName, WorkOrder, WorkDate,
-           Operation, Rate, Incentive, BundleCount, Qty, TotalPay)
-        VALUES ${values.join(", ")};
-      `);
+        await detailReq.query(`
+          INSERT INTO dbo.EmployeeWageRows
+            (WageId, EmployeeCode, EmployeeName, WorkOrder, WorkDate,
+             Operation, Rate, Incentive, BundleCount, Qty, TotalPay)
+          VALUES ${values.join(", ")};
+        `);
+      }
+
+      // 3. Stamp WageId on every coupon in the tenure — the audit link of which
+      //    wage paid a coupon, and what DELETE uses to unwind the batch. The
+      //    scan lock itself is the tenure, not this column.
+      await tx
+        .request()
+        .input("wageId", sql.Int, wageId)
+        .input("fromDate", sql.Date, fromDate)
+        .input("toDate", sql.Date, toDate)
+        .input("department", sql.NVarChar, department)
+        .query(`
+          UPDATE dbo.QrCode_Coupon
+          SET WageId = @wageId
+          WHERE IsScanned = 1
+            AND IsDeleted = 0
+            AND Department = @department
+            AND ScannedAt >= @fromDate
+            AND ScannedAt < DATEADD(day, 1, @toDate);
+        `);
+
+      await tx.commit();
+    } catch (err) {
+      await tx.rollback().catch((rollbackErr: unknown) =>
+        logger.error("POST /api/wages rollback failed:", rollbackErr),
+      );
+      throw err;
     }
-
-    // 3. Stamp WageId on every coupon in the tenure — the audit link of which
-    //    wage paid a coupon, and what DELETE uses to unwind the batch. The
-    //    scan lock itself is the tenure, not this column.
-    await pool
-      .request()
-      .input("wageId", sql.Int, wageId)
-      .input("fromDate", sql.Date, fromDate)
-      .input("toDate", sql.Date, toDate)
-      .input("department", sql.NVarChar, department)
-      .query(`
-        UPDATE dbo.QrCode_Coupon
-        SET WageId = @wageId
-        WHERE IsScanned = 1
-          AND IsDeleted = 0
-          AND Department = @department
-          AND ScannedAt >= @fromDate
-          AND ScannedAt < DATEADD(day, 1, @toDate);
-      `);
 
     return Response.json({
       ok: true,
