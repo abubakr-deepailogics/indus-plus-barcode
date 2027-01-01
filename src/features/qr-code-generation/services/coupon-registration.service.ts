@@ -413,6 +413,8 @@ export interface CouponListRow {
   Section: string | null;
   IsScanned: boolean;
   InsertedAt: string;
+  // Who generated the coupon. Only selected by listCoupons.
+  CreatedBy?: string | null;
   CutNo?: string | null;
   OpName?: string | null;
   EmployeeCode?: string | null;
@@ -632,8 +634,12 @@ export async function listCoupons(
         SELECT
           c.Id, c.CouponCode, c.WorkOrder, c.BundleNo, c.OpNo, c.Section, c.IsScanned, c.InsertedAt, c.CutNo,
           c.EmployeeCode, c.ScanBy,
-          c.ScannedAt, c.SystemScannedAt
+          c.ScannedAt, c.SystemScannedAt,
+          COALESCE(NULLIF(creator.DisplayName, ''), c.InsertedBy) AS CreatedBy
         FROM dbo.QrCode_Coupon c
+        OUTER APPLY (
+          SELECT TOP (1) u.DisplayName FROM dbo.Users u WHERE u.Email = c.InsertedBy
+        ) creator
         WHERE ${where}
         ORDER BY c.WorkOrder, c.CouponCode
         OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY

@@ -65,6 +65,7 @@ interface CouponRow {
   Section: string | null;
   IsScanned: boolean;
   InsertedAt: string;
+  CreatedBy?: string | null;
   CutNo?: string | null;
   OpName?: string | null;
   EmployeeCode?: string | null;
@@ -416,6 +417,10 @@ export default function CouponTracingPage() {
     return { deletedCount: Number(data.deletedCount) || 0 };
   };
 
+  // Unscanned coupons have no scanner, so the column is dropped when the
+  // table is filtered to them.
+  const showScanBy = scannedFilter !== "false";
+
   // Coupons are always server-paginated (200/page cap), so a CSV export
   // has to walk every page matching the current filters rather than just
   // dumping whatever page is on screen.
@@ -449,8 +454,9 @@ export default function CouponTracingPage() {
           "Emp Code",
           "Emp Name",
           "Scanned",
-          "Scan By",
+          ...(showScanBy ? ["Scan By"] : []),
           "Scan Date",
+          "Created By",
           "Created At",
         ],
         allCoupons.map((c) => [
@@ -462,8 +468,9 @@ export default function CouponTracingPage() {
           c.EmployeeCode || "",
           c.EmployeeName || "",
           c.IsScanned ? "Scanned" : "Not scanned",
-          c.ScanBy || "",
+          ...(showScanBy ? [c.ScanBy || ""] : []),
           c.ScannedAt ? format(new Date(c.ScannedAt), "dd/MM/yyyy") : "",
+          c.CreatedBy || "",
           format(new Date(c.InsertedAt), "dd/MM/yyyy"),
         ]),
       );
@@ -472,7 +479,7 @@ export default function CouponTracingPage() {
         err instanceof Error ? err.message : "Failed to export coupons.",
       );
     }
-  }, [couponTotal, filterQuery, tracedWorkOrder]);
+  }, [couponTotal, filterQuery, tracedWorkOrder, showScanBy]);
 
   const couponPageCount = Math.max(
     1,
@@ -695,7 +702,10 @@ export default function CouponTracingPage() {
   const canDeleteCoupons = can("coupon-tracing", "delete");
   const canActOnCoupons = canUnscanCoupons || canDeleteCoupons;
   const tableColumnCount =
-    10 + (canActOnCoupons ? 1 : 0) + (tracedWorkOrder ? 0 : 1);
+    10 +
+    (showScanBy ? 1 : 0) +
+    (canActOnCoupons ? 1 : 0) +
+    (tracedWorkOrder ? 0 : 1);
 
   const goToCouponPage = (page: number) => {
     setCouponPage(page);
@@ -900,11 +910,16 @@ export default function CouponTracingPage() {
                   <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-center">
                     Scanned
                   </th>
-                  <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-left w-28 min-w-[100px] max-w-[120px]">
-                    Scan By
-                  </th>
+                  {showScanBy && (
+                    <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-left w-28 min-w-[100px] max-w-[120px]">
+                      Scan By
+                    </th>
+                  )}
                   <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-left whitespace-nowrap">
                     Scan Date
+                  </th>
+                  <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-left w-28 min-w-[100px] max-w-[120px]">
+                    Created By
                   </th>
                   <th className="px-3 py-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider text-left whitespace-nowrap">
                     Created At
@@ -991,16 +1006,24 @@ export default function CouponTracingPage() {
                           </span>
                         )}
                       </td>
-                      <td
-                        className="px-3 py-2.5 text-slate-800 text-left font-medium w-28 min-w-[100px] max-w-[120px] break-all leading-tight text-[11px]"
-                        title={c.ScanBy || undefined}
-                      >
-                        {c.ScanBy || "—"}
-                      </td>
+                      {showScanBy && (
+                        <td
+                          className="px-3 py-2.5 text-slate-800 text-left font-medium w-28 min-w-[100px] max-w-[120px] break-all leading-tight text-[11px]"
+                          title={c.ScanBy || undefined}
+                        >
+                          {c.ScanBy || "—"}
+                        </td>
+                      )}
                       <td className="px-3 py-2.5 text-slate-800 text-left whitespace-nowrap">
                         {c.ScannedAt
                           ? format(new Date(c.ScannedAt), "dd/MM/yyyy")
                           : "—"}
+                      </td>
+                      <td
+                        className="px-3 py-2.5 text-slate-800 text-left font-medium w-28 min-w-[100px] max-w-[120px] break-words leading-tight text-[11px]"
+                        title={c.CreatedBy || undefined}
+                      >
+                        {c.CreatedBy || "—"}
                       </td>
                       <td className="px-3 py-2.5 text-slate-800 text-left whitespace-nowrap">
                         {format(new Date(c.InsertedAt), "dd/MM/yyyy")}
